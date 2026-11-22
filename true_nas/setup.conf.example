@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------
+# Per-client parameters for truenas-deploy.sh
+# Copy to client.conf, adjust, then run:  sudo ./truenas-deploy.sh setup.conf
+# ---------------------------------------------------------------
+
+CLIENT_NAME="pedd"                 # used for hostname and descriptions
+HOSTNAME="backup-pedd"
+TIMEZONE="Europe/Prague"
+
+# --- Pool ---
+POOL="Backup"
+VDEV_TYPE="RAIDZ1"                 # RAIDZ1 | RAIDZ2 | MIRROR | STRIPE
+DATA_DISKS="sdb sdc sde"           # check with: midclt call disk.query | jq -r '.[].name'
+ENCRYPT_POOL="yes"                 # yes | no  (key-based, auto-unlock at boot)
+
+# --- Snapshots (ransomware protection) ---
+SNAP_HOUR="1"                      # daily snapshot at 01:00
+SNAP_RETENTION_DAYS="30"
+
+# --- Maintenance ---
+SCRUB_DAY_OF_MONTH="1"             # monthly scrub
+SMART_SHORT_DOW="0"                # weekly short SMART test (0 = Sunday)
+
+# --- UrBackup ---
+URBACKUP_IMAGE="uroni/urbackup-server:latest"
+APPS_UID="568"                     # TrueNAS default "apps" user
+APPS_GID="568"
