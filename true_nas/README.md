@@ -226,7 +226,7 @@ Alternatively you may run the manual cration steps.
  - In the Web UI click on `Settings` and select the Linux client
    - Separate settings for this client: On
    - `File Backups`:
-     - Default directories to backup: `/etc;/home;/root;/opt;/srv;/var/www;/usr/local`
+     - Default directories to backup: `/etc|etc/optional;/home|home/optional;/root|root/optional;/opt|opt/optional;/srv|srv/optional;/var/www|www/optional;/usr/local|usr_local/optional`
      - Add application data if present, e.g. `/var/lib/docker/volumes;/var/backups`
      - Excluded files (with wildcards): `/tmp/*;/var/tmp/*;/var/cache/*;*.iso`
    - `Image Backups`:
