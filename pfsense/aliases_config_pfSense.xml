@@ -1,0 +1,45 @@
+
+<aliases>
+	<alias>
+		<name>PORTS_MGMT</name>
+		<type>port</type>
+		<address>22 443</address>
+		<descr></descr>
+		<detail><![CDATA[SSH||HTTPS]]></detail>
+	</alias>
+	<alias>
+		<name>PORTS_FW_SVC</name>
+		<type>port</type>
+		<address>53 123</address>
+		<descr></descr>
+		<detail><![CDATA[DNS||NTP]]></detail>
+	</alias>
+	<alias>
+		<name>PORTS_INET_TCP</name>
+		<type>port</type>
+		<address>80 443 465 587 993</address>
+		<descr></descr>
+		<detail><![CDATA[HTTP||HTTPS||SMTPS||SMTP Submission||IMAPS]]></detail>
+	</alias>
+	<alias>
+		<name>PORTS_INET_UDP</name>
+		<type>port</type>
+		<address>443</address>
+		<descr></descr>
+		<detail><![CDATA[HTTPS]]></detail>
+	</alias>
+	<alias>
+		<name>PORTS_VPN</name>
+		<type>port</type>
+		<address>51820 51821</address>
+		<descr></descr>
+		<detail><![CDATA[WireGuard admin||WireGuard home office]]></detail>
+	</alias>
+	<alias>
+		<name>NET_RFC1918</name>
+		<type>network</type>
+		<address>192.168.0.0/16 172.16.0.0/12 10.0.0.0/8</address>
+		<descr></descr>
+		<detail><![CDATA[192_168_0_0m16||172_16_0_0m12||10_0_0_0m8]]></detail>
+	</alias>
+</aliases>
