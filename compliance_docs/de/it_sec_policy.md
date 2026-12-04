@@ -184,6 +184,10 @@ Bei der Eingabe des Passworts ist darauf zu achten, dass niemand mitlesen kann. 
 
 Ändern sich die Aufgaben eines Mitarbeiters, werden seine Zugriffsrechte angepasst. Nicht mehr benötigte Rechte werden entzogen.
 
+**Jährliche Überprüfung der Zugriffsrechte**
+
+Die IT-Verantwortlichen überprüfen gemeinsam mit den Vorgesetzten mindestens einmal jährlich alle Benutzerkonten und Zugriffsrechte, auch bei externen Diensten. Nicht mehr benötigte Rechte werden entzogen, nicht mehr benötigte Konten gelöscht. So wird verhindert, dass sich über die Jahre unbemerkt Rechte ansammeln (sogenannter Privilege Creep). Die Überprüfung wird dokumentiert.
+
 **Austritt**
 
 - Der Vorgesetzte informiert die IT-Verantwortlichen rechtzeitig über das Ausscheiden eines Mitarbeiters.
@@ -296,6 +300,8 @@ Firmenrelevante Informationen sind ausschließlich an den von den IT-Verantwortl
 Für alle anderen Speicherorte (z. B. lokale Festplatten ohne Datensicherung, USB-Sticks) kann die Sicherheit der Daten nicht gewährleistet werden; sie dürfen nicht für firmenrelevante Informationen genutzt werden. Ausgenommen sind vorübergehende Kopien, z. B. für eine Präsentation beim Kunden.
 
 Die automatische Datensicherung darf nicht deaktiviert oder behindert werden. Private Informationen dürfen nicht auf Hardware oder Speicherorten des Unternehmens gespeichert werden.
+
+Die IT-Verantwortlichen testen mindestens alle sechs Monate, ob sich Daten aus der Datensicherung vollständig wiederherstellen lassen. Der Test wird dokumentiert. Eine Datensicherung, deren Wiederherstellung nie geprüft wurde, bietet keine verlässliche Sicherheit.
 
 ## 14 E-Mail-Archivierung
 
