@@ -32,6 +32,7 @@ Do that for all WAN interfaces:
      log-replies: yes
      include: /var/unbound/pfb_dnsbl.*conf
    ```
+ - Internal DNS names (Host Overrides, automatic names for DHCP clients, static mappings) – see [custom_dns_records.md](custom_dns_records.md).
 
 **Add aliases:**
 
@@ -140,6 +141,7 @@ grep -hiE 'msg:.(ET VOIP (Multiple ?Unauthorized SIP Responses|REGISTER Message 
 **Setup DNSBL:**
 
  - `Firewall` -> `pfBlockerNG` -> `DNSBL` and activate `Enable DNSBL` and select `Unbound python mode` in `DNSBL Mode`.
+ - `Firewall` -> `pfBlockerNG` -> `DNSBL` -> `DNSBL Configuration` -> `Virtual IP Address`: **`10.0.0.1`** (baseline for all clients). Blocked domains resolve to this IP, and the SIEM drops NetFlow to / from it (`elk/logstash.conf`). **10.0.0.1 must not be part of any network used at the client** – if the client uses `10.0.0.0/x`, change the client network or use a different VIP and adjust `elk/logstash.conf` for that client.
  - `Firewall` -> `pfBlockerNG` -> `DNSBL` -> `DNSBL SafeSearch` -> `DoH/DoT/DoQ Blocking`: **Enable**, select all providers
  - Scroll down and open `DNSBL Whitelist`, paste the contents of `dnsbl_whitelist.conf` into the whitelist.
  - Open `TOP1M Whitelist`, check `Enable`, select `Tranco TOP1M` in `Type` and `Top 10k` in `Domain Count`.
@@ -509,7 +511,7 @@ Installation: `System` -> `Package Manager` -> `Available Packages` and install 
 Notes:
 
  - Traffic between two internal VLANs is exported twice (once per interface), that is expected.
- - ELK needs a NetFlow listener on UDP `2055`: add the **NetFlow Records** integration to an Elastic Agent policy (Fleet) on the ELK host, and set a retention (ILM) of e.g. 30 days for `logs-netflow.*`.
+ - ELK receives the flows with Logstash on UDP `2055` and stores them in `logs-netflow.pfsense-default` with 30 days retention (see `elk/README.md`).
  - No firewall rule needed, the export is sent by the firewall itself.
 
 **New / changed devices – arpwatch:**
@@ -539,6 +541,64 @@ What the mails mean:
 | `flip flop` | IP alternates between two MACs | Classic ARP spoofing sign – unless the host has two NICs / dock + Wi-Fi |
 
 > Why no guest / BYOD VLANs: phones and laptops use random Wi-Fi MAC addresses, every reconnect would be a `new station` mail.
+
+**WAN / multi-WAN gateway monitoring:**
+
+pfSense checks every gateway with `dpinger`. With multi-WAN a dead WAN goes unnoticed for days – traffic fails over silently. Two things are needed: monitor a host **behind** the uplink, and get an e-mail when a WAN goes down.
+
+*Monitor IP* – `System` -> `Routing` -> `Gateways` -> edit each WAN gateway:
+
+| Setting | Value |
+|---|---|
+| Disable Gateway Monitoring | unchecked |
+| Disable Gateway Monitoring Action | unchecked |
+| Monitor IP | public host, **unique per WAN** – e.g. WAN1 `1.1.1.1`, WAN2 `9.9.9.9` |
+| Advanced -> Latency / Packet Loss thresholds | defaults; on LTE / radio links raise the high thresholds a bit to avoid flapping |
+
+ - By default pfSense pings the gateway IP – usually the modem / radio in front of it. With LTE, WISP or a router-mode modem the modem stays reachable while its uplink is dead, so the gateway shows `Online` although nothing gets through.
+ - Unique per WAN: pfSense adds a static route for each monitor IP via its gateway. Do not use the same IPs as the DNS upstream servers – they would then only be reachable via one WAN.
+
+*Gateway group* – `System` -> `Routing` -> `Gateway Groups` -> add `WAN_FAILOVER`:
+
+| Setting | Value |
+|---|---|
+| WAN1 | Tier 1 |
+| WAN2 | Tier 2 (failover) – or Tier 1 for load balancing |
+| Trigger Level | `Packet Loss or High Latency` – also catches a degraded link, not only a dead one |
+
+ - `System` -> `Routing` -> `Gateways` -> `Default gateway IPv4`: `WAN_FAILOVER`
+ - Firewall rules with a policy route (`Advanced` -> `Gateway`) pointing at a single WAN: switch them to the group, or traffic just fails while that WAN is down.
+ - pfSense sends a notification (SMTP settings from section 7) when a member of a gateway group changes state, e.g. `MONITOR: WAN1_GW is down, omitting from routing group WAN_FAILOVER`.
+
+*Reminder while a WAN is down* – the state-change mail is sent **once**. If it is missed (spam filter, holiday) nobody notices again. A cron job repeats the alert while any gateway is not online.
+
+Installation: `System` -> `Package Manager` -> `Available Packages` and install `Cron`
+
+`Services` -> `Cron` -> `Add`:
+
+| Setting | Value |
+|---|---|
+| Minute / Hour | `0` / `*/4` (every 4 hours) |
+| Day of month / Month / Day of week | `*` |
+| User | `root` |
+| Command | see below |
+
+```
+/usr/local/sbin/pfSsh.php playback gatewaystatus | grep -viE '^Name|online' >/dev/null && /usr/local/sbin/pfSsh.php playback gatewaystatus | /usr/local/bin/mail.php -s"pfSense: gateway not online"
+```
+
+ - `gatewaystatus` prints one line per gateway (status, loss, latency). If any line is not `online`, the full table is mailed via the pfSense notification settings.
+ - Keep it as a one-liner in the cron entry: cron entries are part of `config.xml` (and Auto Config Backup), a script under `/root` is not.
+
+*Test* (on every new site and after changes):
+
+ 1. Unplug WAN1 (or disconnect the antenna / modem uplink – not only the cable to pfSense, that is the case the monitor IP fix is about).
+ 2. `Status` -> `Gateways`: WAN1 turns `Offline` within ~1 minute, clients still have internet via WAN2.
+ 3. The `MONITOR: ... is down` mail arrives.
+ 4. While WAN1 is still down: run the cron command in `Diagnostics` -> `Command Prompt` -> `Execute Shell Command` -> the reminder mail arrives.
+ 5. Reconnect WAN1, check it returns to `Online` and traffic fails back.
+
+Optional: gateway events are in the system log (`dpinger: WAN1_GW 1.1.1.1: Alarm latency ... loss 100%`) and reach ELK via remote logging – search for `dpinger` and `Alarm` to see how often a link flaps.
 
 ---
 
@@ -580,14 +640,231 @@ Installation: `System` -> `Package Manager` -> `Available Packages` and install 
 
 `System` -> `Patches`:
 
- - `Recommended Patches`: list of official Netgate patches for **this** pfSense version. Read the description, then click `Apply` per patch. Some patches name a service restart or reboot – do that.
+ - `Recommended Patches`: list of official Netgate patches for **this** pfSense version. Read the descriptions, then click `Apply All Recommended`. Some patches name a service restart or reboot – do that.
  - `Custom Patches`: own or third-party diffs. Leave empty – only apply patches from Netgate.
+
+**Enable auto-apply** (recommended):
+
+`System` -> `Patches` -> click `Enable Auto-Apply` below the `Recommended Patches` list.
+
+The package then applies all recommended patches during package installation and at **every boot**. This is worth it because:
+
+ - recommended patches are small, curated by Netgate and only target the installed version – the risk is low, the benefit (security fixes) high
+ - after a package reinstall, config restore or a firmware upgrade nothing is forgotten – the current recommended patches are always active
+
+What auto-apply does **not** do:
+
+ - It does not fetch new patches. New recommended patches only arrive with a new version of the `System_Patches` package, and the package is **not** updated automatically – see maintenance below.
+ - It does not restart services or reboot. If a patch description names a manual action, do it yourself.
+
+Exclude a single patch (e.g. one that causes problems on this site): check `Ignore Auto-Apply` next to the entry and click `Save` (the checkboxes are only active while auto-apply is enabled). Revert the patch manually and note the reason in the client documentation.
 
 Maintenance (monthly, or after a Netgate security advisory):
 
- 1. `System` -> `Package Manager` -> `Installed Packages` -> update `System_Patches` first – new recommended patches only arrive with a new package version.
- 2. `System` -> `Patches` -> apply all newly listed recommended patches.
- 3. After a pfSense **upgrade**, the list is reset for the new version – patches of the old version are already included in the release, apply the new recommended ones.
+ 1. `System` -> `Update` -> `Update Settings`: make sure `Branch` is the **current** version. Otherwise the package manager offers packages for the next release.
+ 2. `System` -> `Package Manager` -> `Installed Packages` -> update `System_Patches` – new recommended patches only arrive with a new package version.
+ 3. `System` -> `Patches`: new entries are applied at the next boot, apply them now with `Apply All Recommended` and do any manual action from the descriptions.
+ 4. After a pfSense **upgrade** nothing needs to be done: the new release already contains the old patches, and auto-apply applies the new list at boot.
 
 > Patches do not replace upgrades. When a new pfSense release is available, upgrade (after `Auto Config Backup` has a current backup).
 
+
+---
+
+## 8. Internal CA (certificates for internal services)
+
+pfSense acts as the internal certificate authority of the site. Internal web interfaces (pfSense, TrueNAS, switches, Omada controller, printers …) get certificates signed by this CA. Once the CA is trusted on the client devices, browser warnings disappear – and a real warning becomes a meaningful signal again (possible man-in-the-middle) instead of something users learned to click away.
+
+> The ELK stack keeps its own CA (`elk/data/certs`, created by the setup container). Do not replace it – the Elastic Agents pin that CA.
+
+### 8.1 Naming
+
+Certificates are bound to names. Decide on the internal domain first and use it everywhere:
+
+ - Preferred: a subdomain of the client's real domain, e.g. `int.client.de` – unique and owned by the client
+ - Alternative: `home.arpa` (reserved for local networks). Do **not** invent TLDs like `.lan` / `.local` (`.local` is mDNS)
+ - Create a DNS record per device: `Services` -> `DNS Resolver` -> `Host Overrides` -> `Add`, e.g. `nas01.int.client.de` -> `192.168.10.20`
+ - Access the devices by name, not by IP
+
+### 8.2 Create the CA
+
+`System` -> `Certificates` -> `Authorities` -> `Add`
+
+| Setting | Value |
+|---|---|
+| Descriptive name | `<Client> Internal CA` |
+| Method | Create an internal Certificate Authority |
+| Trust Store | ✓ Add this Certificate Authority to the Operating System Trust Store |
+| Randomize Serial | ✓ |
+| Key type | RSA, `4096` |
+| Digest Algorithm | `sha256` |
+| Lifetime (days) | `3650` |
+| Common Name | `<Client> Internal CA` |
+| Country Code / State / City / Organization | client data |
+
+Save.
+
+**Protect the CA key:** the private key of the CA is stored in the pfSense configuration. Whoever has the key can issue certificates the whole site trusts.
+
+ - Never export the CA **key**, only the CA **certificate**
+ - `Auto Config Backup` is encrypted (section 7) – keep it that way, and encrypt manual config downloads (`Diagnostics` -> `Backup & Restore` -> `Encrypt this configuration file`)
+
+**Export the CA certificate** (needed on all clients, see 8.6):
+
+`System` -> `Cert. Manager` -> `Authorities` -> in the row of the CA click `Export CA` (star / certificate icon) -> `<Client>_Internal_CA.crt`
+
+### 8.3 Certificate for the pfSense web GUI
+
+`System` -> `Cert. Manager` -> `Certificates` -> `Add/Sign`
+
+| Setting | Value |
+|---|---|
+| Method | Create an internal Certificate |
+| Descriptive name | `fw01.int.client.de` |
+| Certificate authority | `<Client> Internal CA` |
+| Key type | RSA, `2048` (best compatibility) |
+| Digest Algorithm | `sha256` |
+| Lifetime (days) | `398` (longer server certificates are rejected by Apple devices and some browsers) |
+| Common Name | `fw01.int.client.de` |
+| Certificate Type | Server Certificate |
+| Alternative Names | `FQDN or Hostname`: `fw01.int.client.de`, add `IP address`: MGMT IP of the firewall |
+
+Save, then `System` -> `Advanced` -> `Admin Access` -> `SSL/TLS Certificate`: select `fw01.int.client.de` -> Save. The GUI restarts with the new certificate.
+
+> Browsers ignore the Common Name – the name you type in the address bar **must** be in `Alternative Names`.
+
+### 8.4 Certificates for other devices
+
+Two ways, depending on the device:
+
+| Method | When | Private key |
+|---|---|---|
+| **A – CSR on the device** (preferred) | Device can create a Certificate Signing Request (TrueNAS, Cisco, most servers) | Stays on the device |
+| **B – create on pfSense, export** | Device can only import certificate + key (Omada controller, printers, cameras …) | Created on pfSense and copied to the device |
+
+**Method A – sign a CSR:**
+
+ 1. Create the CSR on the device (RSA 2048, SHA256, CN and SAN = the FQDN of the device, optionally its IP) and copy the PEM text (`-----BEGIN CERTIFICATE REQUEST-----` …)
+ 2. `System` -> `Cert. Manager` -> `Certificates` -> `Add/Sign`
+
+    | Setting | Value |
+    |---|---|
+    | Method | Sign a Certificate Signing Request |
+    | Descriptive name | FQDN of the device, e.g. `nas01.int.client.de` |
+    | Certificate authority | `<Client> Internal CA` |
+    | CSR data | paste the CSR |
+    | Certificate Type | Server Certificate |
+    | Lifetime (days) | `398` |
+    | Digest Algorithm | `sha256` |
+    | Alternative Names | add the FQDN (and IP) again |
+
+ 3. Save, then in the row of the new certificate click `Export Certificate` -> `.crt` file
+ 4. Import the `.crt` on the device (plus the CA certificate if the device asks for the chain)
+
+Check that the names are in the certificate:
+
+```sh
+openssl x509 -in nas01.int.client.de.crt -noout -subject -enddate -ext subjectAltName
+```
+
+**Method B – create and export:**
+
+ 1. `System` -> `Cert. Manager` -> `Certificates` -> `Add/Sign`, same values as in 8.3 with the FQDN / IP of the device
+ 2. In the row of the certificate click `Export PKCS#12` (certificate + key in one password protected file, for devices that accept `.p12` / `.pfx`) – or `Export Certificate` + `Export Key` for devices that want PEM files
+ 3. Import on the device, then delete the exported files from the admin PC. Transfer the `.p12` password separately.
+
+### 8.5 Cisco devices
+
+**IOS / IOS-XE (Catalyst switches, routers) – Method A via CLI:**
+
+```
+conf t
+ ip domain name int.client.de
+ crypto key generate rsa label SW01-HTTPS modulus 2048
+ crypto pki trustpoint INTERNAL-CA
+  enrollment terminal pem
+  subject-name CN=sw01.int.client.de,O=<Client>
+  subject-alt-name sw01.int.client.de
+  rsakeypair SW01-HTTPS
+  revocation-check none
+ exit
+ ! paste the CA certificate (PEM) when asked, finish with "quit" on an empty line
+ crypto pki authenticate INTERNAL-CA
+ ! answer: serial number no, IP address no, display request yes -> copy the CSR
+ crypto pki enroll INTERNAL-CA
+end
+```
+
+Sign the CSR on pfSense (8.4 Method A), then import the signed certificate:
+
+```
+conf t
+ ! paste the signed certificate (PEM), finish with "quit" on an empty line
+ crypto pki import INTERNAL-CA certificate
+ ip http secure-server
+ ip http secure-trustpoint INTERNAL-CA
+ no ip http server
+end
+write memory
+```
+
+Check with `show crypto pki certificates INTERNAL-CA`. `revocation-check none` is needed because pfSense does not publish a CRL the switch could reach.
+
+**Cisco Business / Small Business switches (CBS, SG – web GUI):**
+
+ - `Security` -> `SSL Server` -> `SSL Server Authentication Settings` -> generate a new certificate request (CN = FQDN of the switch) and copy the CSR
+ - Sign it on pfSense (8.4 Method A)
+ - Same page -> `Import Certificate` -> paste the signed certificate -> make it the active certificate
+
+### 8.6 Trust the CA on clients
+
+Distribute only the CA **certificate** (`<Client>_Internal_CA.crt`). Install it in the **machine** store, so it applies to all users.
+
+**Windows:**
+
+ - Domain: Group Policy `Computer Configuration` -> `Policies` -> `Windows Settings` -> `Security Settings` -> `Public Key Policies` -> `Trusted Root Certification Authorities` -> right-click `Import` -> select the `.crt`
+ - Single PC (PowerShell as administrator):
+   ```powershell
+   Import-Certificate -FilePath .\<Client>_Internal_CA.crt -CertStoreLocation Cert:\LocalMachine\Root
+   ```
+ - Check: `certlm.msc` -> `Trusted Root Certification Authorities` -> `Certificates`
+
+**macOS** (Terminal):
+
+```sh
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain <Client>_Internal_CA.crt
+```
+
+Or in `Keychain Access`: drag the file into the `System` keychain, double-click it -> `Trust` -> `When using this certificate`: `Always Trust`.
+
+**Linux:**
+
+ - Debian / Ubuntu:
+   ```sh
+   sudo cp <Client>_Internal_CA.crt /usr/local/share/ca-certificates/<client>-internal-ca.crt
+   sudo update-ca-certificates
+   ```
+   (the file must end in `.crt` and be PEM)
+ - RHEL / Fedora:
+   ```sh
+   sudo cp <Client>_Internal_CA.crt /etc/pki/ca-trust/source/anchors/
+   sudo update-ca-trust
+   ```
+ - Chrome / Chromium on Linux additionally uses the NSS database of the user:
+   ```sh
+   sudo apt install libnss3-tools
+   certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "<Client> Internal CA" -i <Client>_Internal_CA.crt
+   ```
+
+**Firefox** (all systems) has its own certificate store:
+
+ - Windows / macOS: `Settings` -> `Privacy & Security` -> `Certificates` -> enable `Allow Firefox to automatically trust third-party root certificates you install` (policy `security.enterprise_roots.enabled`)
+ - Linux: `Settings` -> `Privacy & Security` -> `View Certificates` -> `Authorities` -> `Import` -> check `Trust this CA to identify websites`
+
+### 8.7 Renewal
+
+ - `System` -> `Advanced` -> `Notifications` -> `Certificate Expiration`: enable, threshold `30` days – pfSense mails before a certificate (or the CA) expires
+ - Method B / pfSense GUI certificate: `System` -> `Cert. Manager` -> `Certificates` -> `Renew/Reissue` in the row of the certificate, then re-export and import on the device
+ - Method A: create a new CSR on the device and sign it again
+ - Keep a list of issued certificates and their devices in the client documentation
+ - Revoke a certificate of a lost / replaced device: `System` -> `Cert. Manager` -> `Revocation` -> CRL of the CA -> add the certificate
