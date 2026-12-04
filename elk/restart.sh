@@ -1,5 +1,50 @@
 #!/bin/bash
-docker compose down && docker compose up -d
+# Determine script path and cd to the script directory
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+# All containers except filebeat run as uid 1000 and need to own their data
+if [ "$(id -u)" -ne 1000 ]; then
+  echo "WARNING: run this script as the user with uid 1000 (data directories must be owned by uid 1000)"
+fi
+
+# All data lives in ./data (next to this script):
+#   data/certs/     CA + certificates          -> back up
+#   data/backup/    snapshot repository        -> back up (consistent export)
+#   data/live/      running databases / state  -> EXCLUDE from file backups
+#   data/ingest/    drop-in folders for log files
+LIVE_DIRS="esdata01 kibana logstash metricbeat filebeat fleet-server"
+
+docker compose down
+
+# One-time migration from the old flat layout (data/esdata01, data/snapshots, ...)
+migrate() {  # migrate <old> <new>
+  [ -e "./data/$1" ] && [ ! -e "./data/$2" ] || return 0
+  echo "Migrating ./data/$1 -> ./data/$2"
+  mkdir -p "$(dirname "./data/$2")"
+  mv "./data/$1" "./data/$2" 2>/dev/null || docker run --rm -v "$(realpath ./data)":/d busybox \
+    sh -c "mkdir -p \"\$(dirname /d/$2)\" && mv /d/$1 /d/$2"
+}
+migrate esdata01             live/esdata01
+migrate kibanadata           live/kibana
+migrate logstashdata01       live/logstash
+migrate metricbeatdata01     live/metricbeat
+migrate filebeatdata01       live/filebeat
+migrate snapshots            backup/snapshots
+migrate logstash_ingest_data ingest/logstash
+migrate filebeat_ingest_data ingest/filebeat
+
+# Create the bind-mounted directories as the current user (otherwise Docker creates them as root)
+mkdir -p ./data/certs ./data/backup/snapshots ./data/ingest/logstash ./data/ingest/filebeat
+for d in $LIVE_DIRS; do mkdir -p "./data/live/$d"; done
+
+# Beats refuse config files that are writable by group/others
+chmod go-w metricbeat.yml filebeat.yml
+
+# Metricbeat (uid 1000) needs the docker group to read docker.sock
+export DOCKER_GID="$(getent group docker | cut -d: -f3)"
+
+docker compose up -d
 
 echo "Waiting 20 seconds for services to start fully ..."
 sleep 20

@@ -42,8 +42,20 @@ ufw allow 9392/tcp # GVM web interface
 # ELK Stack
 ufw allow 5601/tcp # Kibana
 ufw allow 9200/tcp # Elasticsearch
-ufw allow 9000/tcp # Logstash
 ufw allow 5141/udp # Syslog input for pfSense
+ufw allow 5142/udp # Syslog input for stack messages (scripts, backup)
+ufw allow 5142/tcp # Syslog input for stack messages (scripts, backup)
+ufw allow 5143/udp # Syslog input for APs / switches (Omada or Cisco)
+ufw allow 514/udp  # Syslog input for APs / switches that can only send to the standard port (-> 5143)
+ufw allow 2055/udp # NetFlow input for pfSense softflowd
+ufw allow 5044/tcp # Beats input (Logstash)
+ufw allow 8220/tcp # Fleet Server (Elastic Agents)
+
+# UrBackup
+ufw allow 35621/tcp
+ufw allow 35622/tcp
+ufw allow 35623/tcp
+ufw allow 35622/udp
 
 ufw enable
 ufw status
