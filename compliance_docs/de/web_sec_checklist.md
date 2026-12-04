@@ -2,7 +2,7 @@
 
 *(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen.*
 
-Dieser Leitfaden ergänzt die [Informationssicherheits-Richtlinie](Informationssicherheits-Richtlinie.md) und richtet sich an alle, die für die Webseite des Unternehmens verantwortlich sind – interne Mitarbeiter ebenso wie beauftragte Agenturen oder IT-Dienstleister.
+Dieser Leitfaden ergänzt die [Informationssicherheits-Richtlinie](it_sec_policy.md) und richtet sich an alle, die für die Webseite des Unternehmens verantwortlich sind – interne Mitarbeiter ebenso wie beauftragte Agenturen oder IT-Dienstleister.
 
 Die technisch notwendigen Schritte für einen nachhaltigen und sicheren Webauftritt mit einem CMS (Content-Management-System) lassen sich auf folgende Punkte zusammenfassen:
 
@@ -205,7 +205,7 @@ Zusätzlich gilt:
 
 Wurde die Webseite gehackt oder besteht ein entsprechender Verdacht, ist in folgender Reihenfolge vorzugehen:
 
-1. Die IT-Verantwortlichen und die für die Webseite zuständige Person informieren (Kontaktdaten siehe oben sowie Informationssicherheits-Richtlinie, „Wichtige Kontakte“).
+1. Die IT-Verantwortlichen und die für die Webseite zuständige Person informieren (Kontaktdaten siehe oben sowie [Informationssicherheits-Richtlinie, „Wichtige Kontakte“](it_sec_policy.md#wichtige-kontakte)).
 2. Die Webseite offline nehmen oder in den Wartungsmodus versetzen.
 3. Den Hosting-Provider informieren.
 4. Logfiles sichern, bevor Änderungen vorgenommen werden.

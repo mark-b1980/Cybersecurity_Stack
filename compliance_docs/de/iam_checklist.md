@@ -2,7 +2,7 @@
 
 *(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen.*
 
-Dieser Leitfaden ergänzt die [Informationssicherheits-Richtlinie](Informationssicherheits-Richtlinie.md) und richtet sich an die IT-Verantwortlichen, die Geschäftsführung und alle Vorgesetzten, die über Zugriffsrechte entscheiden.
+Dieser Leitfaden ergänzt die [Informationssicherheits-Richtlinie](it_sec_policy.md) und richtet sich an die IT-Verantwortlichen, die Geschäftsführung und alle Vorgesetzten, die über Zugriffsrechte entscheiden.
 
 Ziel ist es, Zugriffe auf Dateien und Programme auf das erforderliche Ausmaß zu beschränken. Die Zugriffsrechte auf Anwendungen und Dateisysteme sind geregelt. Die vergebenen Berechtigungen stellen sicher, dass nur Personen zugreifen können, die diesen Zugriff für ihre Tätigkeit benötigen, und sie sind auf das notwendige Ausmaß begrenzt.
 
@@ -39,10 +39,10 @@ Die Verwaltung von Benutzern ist ein kritischer Bereich. Es ist genau zu regeln,
 ## 2 Einrichtung und Löschung von Benutzerkonten
 
 - Es ist schriftlich geregelt, wie Benutzerkonten und Benutzergruppen eingerichtet und gelöscht werden (wer beantragt, wer gibt frei, wer richtet ein).
-- Jedes Benutzerkonto ist eindeutig einer Person zugeordnet. Geteilte Konten sind nicht zulässig; technisch unvermeidbare Ausnahmen werden von den IT-Verantwortlichen genehmigt und dokumentiert (siehe [Informationssicherheits-Richtlinie, Abschnitt 5](Informationssicherheits-Richtlinie.md#5-passwörter-und-benutzerkonten)).
+- Jedes Benutzerkonto ist eindeutig einer Person zugeordnet. Geteilte Konten sind nicht zulässig; technisch unvermeidbare Ausnahmen werden von den IT-Verantwortlichen genehmigt und dokumentiert (siehe [Informationssicherheits-Richtlinie, Abschnitt 5](it_sec_policy.md#5-passwörter-und-benutzerkonten)).
 - Benutzerkonten, die längere Zeit nicht genutzt wurden (z. B. 90 Tage), werden deaktiviert.
 - Benutzerkonten und Benutzergruppen werden ausschließlich über eigene Administratorkonten eingerichtet und gelöscht.
-- Mitarbeiter mit Administratorrechten erhalten ein separates Administratorkonto und arbeiten im Alltag mit einem Standardkonto (siehe [Informationssicherheits-Richtlinie, Abschnitt 4.2](Informationssicherheits-Richtlinie.md#42-software-installation)).
+- Mitarbeiter mit Administratorrechten erhalten ein separates Administratorkonto und arbeiten im Alltag mit einem Standardkonto (siehe [Informationssicherheits-Richtlinie, Abschnitt 4.2](it_sec_policy.md#42-software-installation)).
 - Nicht benötigte Benutzerkonten – z. B. voreingestellte Gastkonten oder Standard-Administratorkonten von Geräten und Programmen – werden nach Möglichkeit gelöscht, andernfalls deaktiviert. Lässt sich ein voreingestelltes Konto technisch weder löschen noch deaktivieren, wird zumindest das voreingestellte Passwort durch ein sicheres, individuelles Passwort ersetzt.
 
 ## 3 Vergabe, Änderung und Entzug von Berechtigungen
@@ -51,7 +51,7 @@ Die Verwaltung von Benutzern ist ein kritischer Bereich. Es ist genau zu regeln,
 - Es ist festgelegt, welche Zugriffsrechte welche Funktion bzw. Rolle im Unternehmen erhält. Berechtigungen werden möglichst über Rollen oder Gruppen vergeben, nicht einzeln pro Person.
 - Berechtigungen werden vom Vorgesetzten beantragt bzw. freigegeben und von den IT-Verantwortlichen eingerichtet.
 - Berechtigungen, die über den Standard einer Rolle hinausgehen, werden nur nach schriftlicher Begründung und Prüfung vergeben.
-- Administratorrechte werden nur an wenige Personen vergeben. Für Administratorkonten ist die Mehr-Faktor-Authentifizierung verpflichtend (siehe [Informationssicherheits-Richtlinie, Abschnitt 16.2](Informationssicherheits-Richtlinie.md#162-mehr-faktor-authentifizierung-mfa)).
+- Administratorrechte werden nur an wenige Personen vergeben. Für Administratorkonten ist die Mehr-Faktor-Authentifizierung verpflichtend (siehe [Informationssicherheits-Richtlinie, Abschnitt 16.2](it_sec_policy.md#162-mehr-faktor-authentifizierung-mfa)).
 - Zugriffsrechte auf Systemverzeichnisse und Systemdateien sind restriktiv eingeschränkt.
 - Bei personellen Veränderungen werden nicht mehr benötigte Benutzerkonten und Berechtigungen entfernt (siehe [Abschnitt 6](#6-personelle-veränderungen)).
 - Bei längerer Abwesenheit (z. B. Karenz oder längerem Krankenstand) werden Benutzerkonten vorübergehend gesperrt.
@@ -66,7 +66,7 @@ Die Verwaltung von Benutzern ist ein kritischer Bereich. Es ist genau zu regeln,
 
 ## 5 Externe Personen und Dienstleister
 
-Betriebsfremde Personen – z. B. Reinigungspersonal, Handwerker oder IT-Dienstleister – können leicht Zugang zu vertraulichen Unternehmensdaten erhalten und stellen unter Umständen eine erhebliche Bedrohung dar. Ergänzend zu den Regeln in der [Informationssicherheits-Richtlinie, Abschnitt 8](Informationssicherheits-Richtlinie.md#8-zutritt-und-besucher) gilt:
+Betriebsfremde Personen – z. B. Reinigungspersonal, Handwerker oder IT-Dienstleister – können leicht Zugang zu vertraulichen Unternehmensdaten erhalten und stellen unter Umständen eine erhebliche Bedrohung dar. Ergänzend zu den Regeln in der [Informationssicherheits-Richtlinie, Abschnitt 8](it_sec_policy.md#8-zutritt-und-besucher) gilt:
 
 - Externe Personen, die über einen längeren Zeitraum im Unternehmen tätig sind und Zugang zu vertraulichen Unterlagen oder Daten erhalten können, werden vor Beginn ihrer Tätigkeit schriftlich zur Vertraulichkeit sowie zur Einhaltung der geltenden Gesetze, Vorschriften und internen Regelungen verpflichtet.
 - Verarbeitet ein Dienstleister personenbezogene Daten im Auftrag des Unternehmens, wird ein Auftragsverarbeitungsvertrag (AVV) abgeschlossen.
@@ -84,7 +84,7 @@ Betriebsfremde Personen – z. B. Reinigungspersonal, Handwerker oder IT-Dienstl
 
 ## 6 Personelle Veränderungen
 
-Bei personellen Veränderungen – insbesondere beim Ausscheiden von Mitarbeitern – sind die folgenden Punkte zu erledigen. Die Checkliste ergänzt die Regeln in der [Informationssicherheits-Richtlinie, Abschnitt 6](Informationssicherheits-Richtlinie.md#6-eintritt-wechsel-und-austritt-von-mitarbeitern).
+Bei personellen Veränderungen – insbesondere beim Ausscheiden von Mitarbeitern – sind die folgenden Punkte zu erledigen. Die Checkliste ergänzt die Regeln in der [Informationssicherheits-Richtlinie, Abschnitt 6](it_sec_policy.md#6-eintritt-wechsel-und-austritt-von-mitarbeitern).
 
 **Wechsel der Aufgaben**
 
@@ -99,4 +99,4 @@ Bei personellen Veränderungen – insbesondere beim Ausscheiden von Mitarbeiter
 - Zugangsdaten, die der Person im Rahmen einer genehmigten Ausnahme bekannt waren, werden sofort geändert.
 - Scheiden Administratoren oder andere Schlüsselpersonen aus, werden alle Passwörter geändert, die ihnen bekannt waren – einschließlich Notfall- und Gerätezugängen (z. B. Router, Firewall, WLAN).
 - Bestehende Benutzerkonten werden nicht an neue Mitarbeiter weitergegeben. Jeder neue Mitarbeiter erhält ein eigenes, neues Konto.
-- Der Umgang mit dem E-Mail-Postfach (Abwesenheitsnachricht, Weiterleitung, Zugriff) erfolgt gemäß der Informationssicherheits-Richtlinie.
+- Der Umgang mit dem E-Mail-Postfach (Abwesenheitsnachricht, Weiterleitung, Zugriff) erfolgt gemäß der [Informationssicherheits-Richtlinie](it_sec_policy.md).
