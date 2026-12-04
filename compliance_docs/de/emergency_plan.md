@@ -9,7 +9,7 @@
 
 *(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen.*
 
-Dieser Notfallplan ergänzt die [Informationssicherheits-Richtlinie](it_sec_policy.md). Begriffe wie „IT-Verantwortliche“ werden dort definiert.
+Dieser Notfallplan ergänzt die [Informationssicherheits-Richtlinie](it_sec_policy.md). Begriffe wie „IT-Verantwortliche“ werden dort definiert. Zur Dokumentation eines Notfalls dient das [Notfall-Logbuch](emergency_log.md).
 
 > **Wichtig:** Dieser Notfallplan ist **ausgedruckt** aufzubewahren – bei jedem Mitglied des Notfallteams und am Notfallstandort. Bei einem Hackerangriff oder einem Ausfall der IT ist die elektronische Version unter Umständen nicht erreichbar. Nach jeder Änderung sind die ausgedruckten Exemplare auszutauschen.
 
@@ -98,6 +98,8 @@ Ob ein Notfall vorliegt, entscheidet der Krisenmanager bzw. bei dessen Abwesenhe
 4. Das Notfallteam informiert die Mitarbeiter über die nächsten Schritte.
 5. Der Krisenmanager entscheidet, ob und wann Kunden, Partner und Behörden informiert werden.
 
+Ab der Erklärung des Notfalls wird ein [Notfall-Logbuch](emergency_log.md) geführt.
+
 **Kommunikationswege bei einem Ausfall der IT**
 
 - Die Alarmierung erfolgt telefonisch über Mobiltelefone – nicht per E-Mail, da das E-Mail-System ausgefallen oder kompromittiert sein kann.
@@ -110,6 +112,22 @@ Ob ein Notfall vorliegt, entscheidet der Krisenmanager bzw. bei dessen Abwesenhe
 - Auskünfte an Kunden, Partner, Medien und Behörden erteilt ausschließlich der Krisenmanager oder eine von ihm beauftragte Person.
 - Mitarbeiter geben keine Auskünfte über den Vorfall und veröffentlichen nichts darüber, auch nicht in sozialen Netzwerken.
 - Für die Information von Mitarbeitern und Kunden sollten Textvorlagen vorab vorbereitet werden, damit im Ernstfall rasch und einheitlich informiert werden kann.
+
+**Notfall beenden und Rückkehr zum Normalbetrieb**
+
+Das Ende des Notfalls erklärt ausschließlich der Krisenmanager bzw. bei dessen Abwesenheit sein Stellvertreter. Voraussetzungen sind:
+
+- Die kritischen Systeme aus [Abschnitt 5.1](#51-systeme-und-anwendungen) sind wiederhergestellt und funktionieren.
+- Die wiederhergestellten Daten wurden auf Vollständigkeit geprüft; fehlende Daten sind erfasst und ihre Nacherfassung ist organisiert.
+- Bei einem Hackerangriff: Die Ursache ist gefunden und beseitigt, und der DFIR-Dienstleister hat die Systeme freigegeben.
+
+Für die Rückkehr zum Normalbetrieb gilt:
+
+1. Der Krisenmanager erklärt das Ende des Notfalls und hält Zeitpunkt und Begründung im Notfall-Logbuch fest.
+2. Das Notfallteam informiert die Mitarbeiter und gegebenenfalls Kunden und Partner.
+3. Überbrückende Notfallaktivitäten (z. B. Papierformulare) werden beendet und die dabei erfassten Daten in die Systeme nachgetragen.
+4. Die IT-Verantwortlichen überwachen die Systeme in den folgenden Wochen verstärkt.
+5. Spätestens zwei Wochen nach dem Ende des Notfalls findet eine Nachbesprechung statt: Was ist gut gelaufen, was nicht? Die Ergebnisse fließen in diesen Notfallplan ein.
 
 ## 5 Ressourcen
 
@@ -129,10 +147,10 @@ Ob ein Notfall vorliegt, entscheidet der Krisenmanager bzw. bei dessen Abwesenhe
 | 4 | *Beispiel:* Auftragsverwaltung / Warenwirtschaft | 4 Stunden | 1 Tag |
 | 5 | *Beispiel:* Dateiablage (Netzlaufwerk oder Firmen-Cloud) | 8 Stunden | 1 Tag |
 | 6 | *Beispiel:* Webseite / Onlineshop | 24 Stunden | 1 Woche |
-| 7 | *Beispiel:* Buchhaltung und Lohnverrechnung | 3 Tage (bzw. vor dem nächsten Lohnlauf) | 1 Tag |
+| 7 | *Beispiel:* Buchhaltung und Lohnverrechnung bzw. Lohnabrechnung | 3 Tage (bzw. vor dem nächsten Lohnlauf) | 1 Tag |
 | [Nr.] | [System] | [Zeit] | [Zeit] |
 
-*Die Beispielwerte sind an den eigenen Bedarf anzupassen bzw. zu löschen.*
+*Die Beispielwerte sind an den eigenen Bedarf anzupassen bzw. zu löschen. Der maximal tolerierbare Datenverlust muss mit der Sicherungshäufigkeit im [Datensicherungskonzept](backup_concept.md) übereinstimmen.*
 
 ### 5.2 Dokumente
 
@@ -140,9 +158,9 @@ Ob ein Notfall vorliegt, entscheidet der Krisenmanager bzw. bei dessen Abwesenhe
 
 Zum Beispiel:
 
-- Miet-, Leasing- und Versicherungsverträge (inklusive Polizze einer Cyberversicherung)
+- Miet-, Leasing- und Versicherungsverträge (inklusive Polizze bzw. Versicherungsschein einer Cyberversicherung)
 - wichtige Kunden- und Lieferantenverträge
-- Gesellschaftsvertrag, Firmenbuchauszug, Gewerbeberechtigung
+- Gesellschaftsvertrag, Firmenbuchauszug (AT) bzw. Handelsregisterauszug (DE), Gewerbeberechtigung (AT) bzw. Gewerbeanmeldung (DE)
 - Dienstverträge und Personalunterlagen
 - Buchhaltungs- und Steuerunterlagen, die aufbewahrt werden müssen
 - Softwareverträge und Lizenzschlüssel
@@ -159,7 +177,7 @@ Zum Beispiel:
 - Ersatz-Notebook oder Ersatz-PC
 - mobiler Internetzugang (z. B. LTE/5G-Router oder Hotspot über das Firmenhandy)
 - Bankkarten und Geräte zur Freigabe von Zahlungen
-- Signaturkarte der Registrierkasse
+- Signaturkarte der Registrierkasse (AT) bzw. TSE der Kasse (DE)
 - Schlüssel und Zutrittskarten
 - Spezialmaschinen, Werkzeuge oder Etikettendrucker
 
@@ -173,7 +191,7 @@ Zum Beispiel:
 - Administratorzugänge zu Server, Router, Firewall und WLAN
 - Wiederherstellungsschlüssel der Festplattenverschlüsselung
 - Wiederherstellungscodes und Hardware-Token für die Mehr-Faktor-Authentifizierung
-- Zugänge zu Online-Banking, FinanzOnline, Unternehmensserviceportal (USP) und ELDA
+- Zugänge zu Online-Banking und Behördenportalen – Österreich: FinanzOnline, Unternehmensserviceportal (USP), ELDA; Deutschland: ELSTER, sv.net
 - Zugänge zu Domain, Hosting und Webseite
 - Zugänge zu Cloud-Diensten (z. B. E-Mail, Firmen-Cloud, Datensicherung)
 
@@ -181,7 +199,7 @@ Zum Beispiel:
 
 Für den Fall, dass der Passwortmanager nicht erreichbar ist oder die zuständigen Personen ausfallen, werden die wichtigsten Zugangsdaten in einem versiegelten Notfallumschlag hinterlegt:
 
-- Inhalt: insbesondere der Notfallzugang zum Passwortmanager, die Wiederherstellungsschlüssel der Festplattenverschlüsselung und die Wiederherstellungscodes für die Mehr-Faktor-Authentifizierung der wichtigsten Konten.
+- Inhalt: insbesondere der Notfallzugang zum Passwortmanager, die Zugangsdaten der Notfall-Administratorkonten (siehe [Zugriffs- und Berechtigungsmanagement, Abschnitt 8](iam_checklist.md#8-notfall-administratorkonten-break-glass)), die Wiederherstellungsschlüssel der Festplattenverschlüsselung und die Wiederherstellungscodes für die Mehr-Faktor-Authentifizierung der wichtigsten Konten.
 - Aufbewahrung: in einem Tresor oder Bankschließfach, getrennt vom Hauptstandort bzw. feuergeschützt.
 - Zugriff: nur durch den Krisenmanager bzw. die Geschäftsführung. Jede Öffnung wird dokumentiert; anschließend werden die betroffenen Zugangsdaten geändert und der Umschlag erneuert.
 - Aktualität: Der Umschlag wird bei jeder Änderung der enthaltenen Zugangsdaten erneuert.
@@ -196,7 +214,7 @@ Zum Beispiel:
 - Stromversorgung
 - IT-Dienstleister
 - Cloud- und Hosting-Anbieter (z. B. für E-Mail, Webseite, Datensicherung)
-- Steuerberater bzw. Lohnverrechnung
+- Steuerberater bzw. Lohnverrechnung (AT) / Lohnabrechnung (DE)
 - Bank und Zahlungsdienstleister (z. B. Kartenterminal)
 - Paket- und Logistikdienste
 - Lieferanten für wichtige Rohstoffe oder Waren
@@ -212,7 +230,7 @@ Weiters sind die technischen Maßnahmen zu beschreiben, mit denen IT-Systeme nac
 - gegebenenfalls Beschaffung von Hardware
 - Installation und Konfiguration der Betriebssysteme
 - Installation der Anwendungssoftware
-- Wiederherstellung der Daten aus der Datensicherung
+- Wiederherstellung der Daten aus der Datensicherung (siehe [Datensicherungskonzept](backup_concept.md))
 
 Bis alle Systeme wieder zur Verfügung stehen, sind überbrückende Notfallaktivitäten durchzuführen, um die wichtigsten tagesaktuellen Aufgaben abzudecken – z. B. telefonische Abwicklung, Rückgriff auf Papierformulare oder Ähnliches. Diese Notfallaktivitäten müssen alle in [Abschnitt 5.1](#51-systeme-und-anwendungen) aufgelisteten Systeme abdecken.
 
@@ -266,7 +284,7 @@ Bei einem Hackerangriff zählt jede Minute. Gleichzeitig können überstürzte M
 3. Die IT-Verantwortlichen und den Krisenmanager sofort telefonisch informieren – nicht per E-Mail, da das E-Mail-System betroffen sein kann.
 4. Den DFIR-Dienstleister (Dienstleister für digitale Forensik und Incident Response) sofort telefonisch informieren, damit er die forensische Untersuchung vornimmt und die weiteren Schritte begleitet (Kontakt siehe [Abschnitt 7.1](#71-it-und-sicherheit)). Bis dahin keine Systeme bereinigen, löschen oder neu aufsetzen, da sonst Spuren verloren gehen.
 5. Besteht eine Cyberversicherung, diese informieren, bevor weitere Maßnahmen gesetzt werden. Viele Versicherungen verlangen, dass sie frühzeitig eingebunden werden.
-6. Ein Notfall-Logbuch beginnen: Was wurde wann bemerkt, wer hat was getan? Erpresserschreiben und Fehlermeldungen fotografieren.
+6. Das [Notfall-Logbuch](emergency_log.md) beginnen: Was wurde wann bemerkt, wer hat was getan? Erpresserschreiben und Fehlermeldungen fotografieren.
 
 **Weiteres Vorgehen**
 
@@ -275,6 +293,7 @@ Bei einem Hackerangriff zählt jede Minute. Gleichzeitig können überstürzte M
 - Systeme erst wiederherstellen, wenn der DFIR-Dienstleister die Ursache gefunden hat und diese beseitigt ist. Nur geprüfte, saubere Datensicherungen einspielen (siehe [Abschnitt 6.2](#62-maßnahmen-bei-datenverlust)).
 - Meldepflichten prüfen:
   - Sind personenbezogene Daten betroffen, ist der Vorfall unverzüglich, spätestens binnen 72 Stunden, an die zuständige Datenschutz-Aufsichtsbehörde zu melden (Österreich: Datenschutzbehörde; Deutschland: Datenschutz-Aufsichtsbehörde des jeweiligen Bundeslandes).
+  - Hat die Datenschutzverletzung voraussichtlich ein hohes Risiko für die betroffenen Personen zur Folge (z. B. bei gestohlenen Zugangs-, Bank- oder Gesundheitsdaten), sind auch die betroffenen Personen unverzüglich zu informieren (Art. 34 DSGVO). Die Benachrichtigung beschreibt in klarer und einfacher Sprache, was passiert ist, welche Folgen wahrscheinlich sind, welche Maßnahmen ergriffen wurden und was die Betroffenen selbst tun können (z. B. Passwörter ändern).
   - Fällt das Unternehmen unter die NIS-2-Umsetzung (Österreich: NISG 2026; Deutschland: NIS-2-Umsetzungsgesetz bzw. BSI-Gesetz), sind erhebliche Sicherheitsvorfälle gestuft zu melden: Frühwarnung spätestens binnen 24 Stunden, Meldung binnen 72 Stunden, Abschlussbericht nach einem Monat. Die Meldung geht in Österreich an das zuständige Computer-Notfallteam (CSIRT), in Deutschland an das BSI.
 - Anzeige bei der Polizei erstatten:
   - Österreich: jede Polizeiinspektion oder die Meldestelle against-cybercrime@bmi.gv.at
@@ -321,7 +340,7 @@ Bei einem Hackerangriff zählt jede Minute. Gleichzeitig können überstürzte M
 |---|---|---|---|---|
 | DFIR-Dienstleister | [Firma] | [Telefon] | [E-Mail] | [Nummer] |
 | IT-Dienstleister / IT-Verantwortliche | [Firma] | [Telefon] | [E-Mail] | [Nummer] |
-| Cyberversicherung (Schadensmeldung) | [Firma] | [Telefon] | [E-Mail] | [Polizzennummer] |
+| Cyberversicherung (Schadensmeldung) | [Firma] | [Telefon] | [E-Mail] | [Polizzen- bzw. Versicherungsscheinnummer] |
 | Bank (Notfall- und Sperrnummer) | [Bank] | [Telefon] | [E-Mail] | [Kundennummer] |
 | Hosting-Provider | [Firma] | [Telefon] | [E-Mail] | [Kundennummer] |
 | Domain-Registrar | [Firma] | [Telefon] | [E-Mail] | [Kundennummer] |

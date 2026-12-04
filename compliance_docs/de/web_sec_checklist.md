@@ -1,5 +1,12 @@
 # Schutz des eigenen Internetauftritts
 
+| Angabe | Wert |
+|---|---|
+| Version | [1.0] |
+| Gültig ab | [TT.MM.JJJJ] |
+| Freigegeben durch | [Name, Geschäftsführung] |
+| Nächste Überprüfung | [TT.MM.JJJJ] |
+
 *(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen.*
 
 Dieser Leitfaden ergänzt die [Informationssicherheits-Richtlinie](it_sec_policy.md) und richtet sich an alle, die für die Webseite des Unternehmens verantwortlich sind – interne Mitarbeiter ebenso wie beauftragte Agenturen oder IT-Dienstleister.
@@ -57,6 +64,7 @@ Hosting-Provider und Hosting-Produkte gibt es viele. Dabei variieren die Preise 
 - Support: Achtung, hier gibt es enorme Unterschiede bei Erreichbarkeit und Reaktionszeiten.
 - zugesicherte Ressourcen (Traffic, CPU, RAM etc.), DDoS-Schutz und Virenscan
 - TLS-Zertifikate (HTTPS), idealerweise mit automatischer Verlängerung; unverschlüsselte Aufrufe werden automatisch auf HTTPS umgeleitet
+- HSTS (HTTP Strict Transport Security) ist aktiviert (siehe [Domain Security](../../domain_security/domain_sec.md#5-hsts)). Weitere Sicherheitsheader und eine Web Application Firewall (WAF) werden bei Bedarf eingesetzt, z. B. bei Onlineshops oder Kundenportalen.
 - eine vom Hersteller noch unterstützte PHP-Version sowie eine aktuelle Datenbank, jeweils mit regelmäßigen Updates
 - Dateizugriff nur über verschlüsselte Verbindungen (SFTP oder SSH); unverschlüsseltes FTP ist deaktiviert
 - automatische Datensicherungen durch den Hoster inklusive einfacher Wiederherstellung
@@ -66,22 +74,24 @@ Hosting-Provider und Hosting-Produkte gibt es viele. Dabei variieren die Preise 
 
 ## 3 Schutz der Domain
 
-Eine gekaperte oder ausgelaufene Domain wiegt oft schwerer als eine gehackte Webseite: Webseite und E-Mail sind dann nicht mehr erreichbar oder werden von Dritten übernommen.
+Eine gekaperte oder ausgelaufene Domain wiegt oft schwerer als eine gehackte Webseite: Webseite und E-Mail sind dann nicht mehr erreichbar oder werden von Dritten übernommen. Ohne Schutz der E-Mail-Domain können Betrüger zudem E-Mails versenden, die scheinbar vom Unternehmen stammen – eine typische Grundlage für CEO Fraud und Phishing.
+
+**Domain**
 
 - Die Domain ist auf das Unternehmen registriert – nicht auf eine Agentur oder einen Mitarbeiter persönlich.
-- Das Konto beim Domain-Registrar ist mit Mehr-Faktor-Authentifizierung (MFA) geschützt.
-- Die automatische Verlängerung ist aktiviert und die hinterlegten Zahlungsdaten sind aktuell.
-- Als Kontaktadresse ist eine Firmenadresse hinterlegt, die regelmäßig gelesen wird (kein persönliches Postfach).
+- Das Konto beim Domain-Registrar ist mit Mehr-Faktor-Authentifizierung (MFA) geschützt; die Zugangsdaten liegen im Passwortmanager des Unternehmens.
+- Die automatische Verlängerung ist aktiviert, die Zahlungsdaten sind aktuell und als Kontaktadresse ist eine regelmäßig gelesene Firmenadresse hinterlegt.
 - Die Transfersperre (Domain-Lock) ist aktiviert.
+- DNSSEC und ein CAA-Eintrag sind eingerichtet.
 - Änderungen an den DNS-Einstellungen erfolgen nur durch die verantwortlichen Personen.
 
-**Schutz vor gefälschten E-Mails**
+**E-Mail**
 
-Ohne die folgenden Einträge können Betrüger E-Mails verschicken, die scheinbar von der Domain des Unternehmens stammen – eine typische Grundlage für CEO Fraud und Phishing.
+- Für jede Domain, die E-Mails versendet, sind SPF, DKIM und DMARC eingerichtet. DMARC wird schrittweise bis „reject“ verschärft; die DMARC-Berichte werden regelmäßig ausgewertet.
+- MTA-STS und TLS-RPT sind eingerichtet, damit E-Mails an das Unternehmen nur verschlüsselt zugestellt werden.
+- Domains, die nicht für E-Mail genutzt werden (z. B. zusätzlich registrierte Schreibvarianten), sind so eingestellt, dass in ihrem Namen keine E-Mails versendet werden können.
 
-- Für die Domain sind SPF, DKIM und DMARC eingerichtet. Diese Einträge legen fest, welche Server E-Mails im Namen der Domain versenden dürfen, und machen gefälschte E-Mails für die Empfänger erkennbar.
-- DMARC wird schrittweise verschärft („none“ → „quarantine“ → „reject“), bis gefälschte E-Mails abgewiesen werden.
-- Domains, die nicht für E-Mail genutzt werden, sind so eingestellt, dass in ihrem Namen keine E-Mails versendet werden können.
+Die technische Umsetzung beschreiben die Leitfäden [Domain Security](../../domain_security/domain_sec.md) und [Email Security](../../domain_security/email_sec.md) (englisch).
 
 ## 4 Benutzerrechte und Passwortsicherheit
 
@@ -199,7 +209,7 @@ Zusätzlich gilt:
 | Agentur / IT-Dienstleister | [Firma] | [Telefon] | [E-Mail] |
 | Hosting-Provider (Support) | [Firma] | [Telefon] | [Kundennummer] |
 | Domain-Registrar | [Firma] | [Telefon] | [Kundennummer] |
-| Datenschutzbehörde | [Behörde] | [Telefon] | [E-Mail / Webformular] |
+| Datenschutz-Aufsichtsbehörde | [Behörde] | [Telefon] | [E-Mail / Webformular] |
 
 **Vorgehen**
 
@@ -213,5 +223,5 @@ Wurde die Webseite gehackt oder besteht ein entsprechender Verdacht, ist in folg
 6. Eine saubere Datensicherung aus der Zeit vor dem Angriff einspielen.
 7. Alle Passwörter ändern: CMS, Hosting, Datenbank, SFTP/SSH und Domain-Registrar. MFA-Einstellungen prüfen.
 8. Alle Updates einspielen und unbekannte Benutzerkonten, Plug-ins und Dateien entfernen.
-9. Prüfen, ob personenbezogene Daten betroffen sind (z. B. Kontaktformulare, Kundenkonten im Onlineshop). In diesem Fall ist die Datenschutzverletzung binnen 72 Stunden an die Datenschutzbehörde zu melden; gegebenenfalls sind auch die Betroffenen zu informieren.
+9. Prüfen, ob personenbezogene Daten betroffen sind (z. B. Kontaktformulare, Kundenkonten im Onlineshop). In diesem Fall ist die Datenschutzverletzung binnen 72 Stunden an die zuständige Datenschutz-Aufsichtsbehörde zu melden; gegebenenfalls sind auch die Betroffenen zu informieren.
 10. Die Webseite nach der Wiederinbetriebnahme verstärkt überwachen und den Vorfall dokumentieren.

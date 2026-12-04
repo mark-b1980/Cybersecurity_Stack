@@ -9,9 +9,9 @@
 
 Diese Richtlinie wird mindestens einmal jährlich überprüft und bei Bedarf angepasst.
 
-*(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen. Dienstnehmer sind berechtigt, diese (Funktions-)Bezeichnung in der geschlechtsspezifischen Form zu verwenden.*
+*(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen. Mitarbeiter sind berechtigt, diese (Funktions-)Bezeichnung in der geschlechtsspezifischen Form zu verwenden.*
 
-Diese Richtlinien stellen verbindliche Anordnungen für alle Mitarbeiter der **[FIRMENNAME]** (im Folgenden „das Unternehmen“) und deren verbundenen Unternehmen dar, die im Rahmen ihrer Dienstverhältnisse die IT-Infrastruktur samt IT-Systemen für die Abwicklung von Geschäftsprozessen nutzen.
+Diese Richtlinie stellt verbindliche Anordnungen für alle Mitarbeiter der **[FIRMENNAME]** (im Folgenden „das Unternehmen“) und deren verbundenen Unternehmen dar, die im Rahmen ihrer Dienstverhältnisse die IT-Infrastruktur samt IT-Systemen für die Abwicklung von Geschäftsprozessen nutzen.
 
 IT-Verantwortliche im Sinne dieser Richtlinie sind die vom Unternehmen mit der Betreuung der IT beauftragten Personen – interne Mitarbeiter oder ein externer IT-Dienstleister.
 
@@ -27,6 +27,20 @@ Sicherheitsvorfälle und Verdachtsfälle sind möglichst telefonisch zu melden.
 | Vertretung / Notfall außerhalb der Geschäftszeiten | [Name] | [Telefon] | [E-Mail] |
 | Geschäftsführung | [Name] | [Telefon] | [E-Mail] |
 | Ansprechpartner Datenschutz | [Name] | [Telefon] | [E-Mail] |
+
+## Mitgeltende Dokumente
+
+Diese Richtlinie wird durch folgende Dokumente ergänzt:
+
+| Dokument | Inhalt | Zielgruppe |
+|---|---|---|
+| [Notfallplan](emergency_plan.md) | Vorgehen bei Ausfällen, Datenverlust und Hackerangriffen | Notfallteam, Geschäftsführung |
+| [Notfall-Logbuch](emergency_log.md) | Vorlage zur Dokumentation eines Notfalls | Notfallteam |
+| [Zugriffs- und Berechtigungsmanagement](iam_checklist.md) | Vergabe, Überprüfung und Entzug von Zugriffsrechten | IT-Verantwortliche, Vorgesetzte |
+| [Datensicherungskonzept](backup_concept.md) | Umfang, Ablauf und Prüfung der Datensicherung | IT-Verantwortliche |
+| [Inventar der Geräte und Software](asset_inventory.md) | Verzeichnis aller IT-Geräte, Programme und Online-Dienste | IT-Verantwortliche |
+| [Schwachstellen- und Patchmanagement](patch_management.md) | Erkennen und Beheben von Sicherheitslücken | IT-Verantwortliche |
+| [Schutz des eigenen Internetauftritts](web_sec_checklist.md) | Absicherung von Webseite, Domain und E-Mail-Domain | Verantwortliche für die Webseite |
 
 ---
 
@@ -59,6 +73,7 @@ Sicherheitsvorfälle und Verdachtsfälle sind möglichst telefonisch zu melden.
     - [16.2 Mehr-Faktor-Authentifizierung (MFA)](#162-mehr-faktor-authentifizierung-mfa)
     - [16.3 E-Mail-Nutzung](#163-e-mail-nutzung)
     - [16.4 Social Engineering/CEO Fraud](#164-social-engineeringceo-fraud)
+    - [16.5 Protokollierung und Schwachstellenscans](#165-protokollierung-und-schwachstellenscans)
 17. [Drucken und Einscannen von Dokumenten](#17-drucken-und-einscannen-von-dokumenten)
 18. [Entsorgung von Dokumenten und Datenträgern](#18-entsorgung-von-dokumenten-und-datenträgern)
 19. [Produktionsaufzeichnungen](#19-produktionsaufzeichnungen)
@@ -112,7 +127,7 @@ Diese Daten dürfen nur Personen zugänglich gemacht werden, die sie für ihre A
 
 ## 3 Hardware
 
-Im Netzwerk des Unternehmens dürfen ausnahmslos nur IT-Systeme betrieben werden, die durch die IT-Verantwortlichen des Unternehmens beschafft wurden oder aber deren Inbetriebnahme durch die IT-Verantwortlichen vorab schriftlich freigegeben wurde. Der Betrieb von systemfremder Hardware ist ausdrücklich und ausnahmslos untersagt. Die Weitergabe und die Umverteilung von Hardware unter den einzelnen Mitarbeitern erfolgen ausschließlich durch oder nach schriftlicher Freigabe durch die IT-Verantwortlichen. Dazu zählt auch das Um- und Ausstecken von Netzwerkkabeln. Derartige Maßnahmen sind von den IT-Verantwortlichen nachvollziehbar zu dokumentieren (z. B. Gerät, Mitarbeiter, Datum).
+Im Netzwerk des Unternehmens dürfen ausnahmslos nur IT-Systeme betrieben werden, die durch die IT-Verantwortlichen des Unternehmens beschafft wurden oder aber deren Inbetriebnahme durch die IT-Verantwortlichen vorab schriftlich freigegeben wurde. Der Betrieb von systemfremder Hardware ist ausdrücklich und ausnahmslos untersagt. Die Weitergabe und die Umverteilung von Hardware unter den einzelnen Mitarbeitern erfolgen ausschließlich durch oder nach schriftlicher Freigabe durch die IT-Verantwortlichen. Dazu zählt auch das Um- und Ausstecken von Netzwerkkabeln. Derartige Maßnahmen sind von den IT-Verantwortlichen im [Inventar der Geräte und Software](asset_inventory.md) nachvollziehbar zu dokumentieren (z. B. Gerät, Mitarbeiter, Datum). Ausgenommen ist das Trennen eines Geräts vom Netzwerk bei Verdacht auf Schadsoftware (siehe [Abschnitt 23](#23-meldung-von-sicherheitsvorfällen-und-fehlerkultur)).
 
 ### 3.1 Computer und mobile Endgeräte
 
@@ -150,13 +165,15 @@ Betriebssysteme, Programme und Apps werden regelmäßig aktualisiert, da Updates
 
 Geräte und Software, für die der Hersteller keine Sicherheitsupdates mehr bereitstellt (z. B. veraltete Betriebssysteme), dürfen nicht mehr eingesetzt werden.
 
+Details zum Umgang mit Sicherheitslücken und Updates regelt das Dokument [Schwachstellen- und Patchmanagement](patch_management.md).
+
 ## 5 Passwörter und Benutzerkonten
 
 **Persönliche Benutzerkonten**
 
 Der Zugang zu allen IT-Systemen und Online-Diensten des Unternehmens ist durch Benutzerkonten mit Passwort geschützt. Jeder Mitarbeiter erhält ein eigenes, persönliches Benutzerkonto und ist für dessen sorgfältige Nutzung verantwortlich.
 
-Die gemeinsame Nutzung von Zugangsdaten durch mehrere Personen ist untersagt. Das gilt auch für Webseiten, Online-Shops, Portale und sonstige externe Dienste: Jeder Mitarbeiter, der dort Zugriff benötigt, erhält ein eigenes Konto. So darf beispielsweise das Administratorkonto einer Webseite nicht von mehreren Mitarbeitern gemeinsam genutzt werden. Lässt ein Dienst technisch nur ein einziges Konto zu, entscheiden die IT-Verantwortlichen über eine Ausnahme und dokumentieren diese.
+Die gemeinsame Nutzung von Zugangsdaten durch mehrere Personen ist untersagt. Das gilt auch für Webseiten, Online-Shops, Portale und sonstige externe Dienste: Jeder Mitarbeiter, der dort Zugriff benötigt, erhält ein eigenes Konto. So darf beispielsweise das Administratorkonto einer Webseite nicht von mehreren Mitarbeitern gemeinsam genutzt werden. Lässt ein Dienst technisch nur ein einziges Konto zu, entscheiden die IT-Verantwortlichen über eine Ausnahme und dokumentieren diese. Für IT-Dienstleister, technische Konten und Notfall-Administratorkonten gelten die Regeln im Leitfaden [Zugriffs- und Berechtigungsmanagement](iam_checklist.md).
 
 Die Nutzung eines fremden Benutzerkontos ist untersagt. Für daraus entstehende Schäden ist in erster Linie verantwortlich, wer das fremde Konto unberechtigt nutzt. Der Inhaber des Kontos ist mitverantwortlich, wenn er sein Passwort weitergegeben oder grob fahrlässig zugänglich gemacht hat.
 
@@ -165,6 +182,14 @@ Wer feststellt oder vermutet, dass sein Passwort nicht mehr sicher ist, z. B. we
 **Firmen-E-Mail-Adresse und private Konten**
 
 Die Firmen-E-Mail-Adresse darf ausschließlich für betriebliche Konten verwendet werden. Private Registrierungen und Bestellungen mit der Firmen-E-Mail-Adresse – z. B. bei eBay, privaten Online-Shop-Bestellungen, sozialen Netzwerken oder Streamingdiensten – sind untersagt. Umgekehrt dürfen betriebliche Konten nicht mit einer privaten E-Mail-Adresse angelegt werden.
+
+**Anforderungen an Passwörter**
+
+- Passwörter sind mindestens 12 Zeichen lang. Empfohlen wird eine Passphrase aus mehreren zufälligen Wörtern (z. B. „Wolke-Tasse-Fahrrad-Kompass“). Länge ist wichtiger als Sonderzeichen.
+- Für jedes Konto und jeden Dienst wird ein eigenes Passwort verwendet. Ein Passwort darf nicht für mehrere Dienste und nicht für private Konten verwendet werden.
+- Passwörter dürfen nicht aus leicht erratbaren Bestandteilen bestehen (z. B. Name, Geburtsdatum, Firmenname, „Sommer2026“) und nicht durch einfaches Hochzählen eines alten Passworts entstehen.
+- Passwörter werden nicht regelmäßig gewechselt, sondern nur, wenn der Verdacht besteht, dass sie bekannt geworden sind. Dann ist der Wechsel sofort durchzuführen.
+- Der Passwortmanager erzeugt für alle Konten, deren Passwort nicht auswendig gewusst werden muss, lange Zufallspasswörter.
 
 **Umgang mit Passwörtern**
 
@@ -202,7 +227,9 @@ Die IT-Verantwortlichen überprüfen gemeinsam mit den Vorgesetzten mindestens e
 
 Beim Verlassen des Arbeitsplatzes ist der Bildschirm immer zu sperren – auch bei kurzer Abwesenheit (z. B. Windows: Windows-Taste + L, macOS: Control + Befehl + Q).
 
-Bei Dienstschluss oder längerer Abwesenheit sind Computer nicht herunterzufahren, sondern lediglich zu sperren, damit Datensicherungen und Updates außerhalb der Arbeitszeit durchgeführt werden können, sofern die IT-Verantwortlichen nichts anderes vorgeben.
+Computer im Büro – Arbeitsplatz-PCs ebenso wie Notebooks, die im Büro verbleiben – werden bei Dienstschluss oder längerer Abwesenheit nicht heruntergefahren, sondern lediglich gesperrt und eingeschaltet gelassen, damit Datensicherungen und Updates außerhalb der Arbeitszeit durchgeführt werden können, sofern die IT-Verantwortlichen nichts anderes vorgeben.
+
+Notebooks, die transportiert werden (z. B. ins Homeoffice oder auf Dienstreise), sind vorher herunterzufahren oder in den Ruhezustand zu versetzen. Ein lediglich gesperrtes oder im Energiesparmodus befindliches Gerät ist bei Verlust oder Diebstahl schlechter geschützt, da die Festplattenverschlüsselung dann bereits entsperrt ist.
 
 **Aufgeräumter Arbeitsplatz (Clean Desk)**
 
@@ -218,7 +245,7 @@ Diese Regeln gelten sinngemäß auch im Homeoffice.
 
 **Sonstiges**
 
-Netzwerkdrucker und -scanner dürfen nicht abgeschaltet werden. Im Abwesenheitsfall ist der Mitarbeiter verpflichtet, eine Abwesenheitsnachricht einzurichten.
+Netzwerkdrucker und -scanner dürfen nicht abgeschaltet werden. Für die Abwesenheitsnachricht gilt [Abschnitt 9](#9-internet-anwendungen-e-mail-web).
 
 ## 8 Zutritt und Besucher
 
@@ -247,9 +274,13 @@ E-Mail-Anhänge mit unbekanntem oder unerwartetem Dateityp dürfen nicht geöffn
 
 Dokumente mit vertraulichem Inhalt dürfen per E-Mail ausschließlich verschlüsselt versendet werden (z. B. als verschlüsselte E-Mail oder als verschlüsseltes, passwortgeschütztes Archiv). Das Passwort ist dem Empfänger auf einem anderen Weg mitzuteilen, z. B. telefonisch oder per SMS – niemals in derselben E-Mail.
 
-E-Mails, für die aufgrund ihres Inhalts gesetzliche Aufbewahrungsfristen gelten, müssen für eben diesen Zeitraum gespeichert werden.
+E-Mails, für die aufgrund ihres Inhalts gesetzliche Aufbewahrungsfristen gelten, müssen für eben diesen Zeitraum gespeichert werden (siehe [Abschnitt 14](#14-e-mail-archivierung)).
 
-Ist der Mitarbeiter im Urlaub oder kann krankheitsbedingt nicht seiner Arbeit nachgehen, hat er (soweit möglich) den Abwesenheitsagenten in der E-Mail-Anwendung zu aktivieren oder aktivieren zu lassen. Bei längerer Abwesenheit sowie bei Ausscheiden eines Mitarbeiters ist das Unternehmen berechtigt, eine Weiterleitung von E-Mails bei Abwesenheit und/oder einen Zugriff auf empfangene bzw. versandte betriebliche E-Mails einzurichten, wenn dies für betriebliche Zwecke erforderlich ist und eine Abwesenheitsmitteilung nicht ausreicht. Der Mitarbeiter muss damit rechnen, dass dadurch auch private E-Mails versehentlich gelesen werden können. Mit Beendigung des Beschäftigungsverhältnisses steht die E-Mail-Adresse des jeweiligen Mitarbeiters nicht mehr für diesen zur weiteren Nutzung zur Verfügung. Die Mitarbeiter sind angehalten, ihre außerbetrieblichen Kommunikationspartner über diesen Umstand zu informieren.
+**Abwesenheitsnachricht**
+
+Bei jeder Abwesenheit von mehr als einem Arbeitstag (z. B. Urlaub, Krankheit, Dienstreise) ist eine Abwesenheitsnachricht in der E-Mail-Anwendung verpflichtend. Kann der Mitarbeiter sie nicht selbst einrichten (z. B. bei plötzlicher Krankheit), veranlasst der Vorgesetzte die Einrichtung durch die IT-Verantwortlichen. Die Abwesenheitsnachricht enthält den Zeitraum der Abwesenheit und eine Vertretung bzw. eine allgemeine Kontaktadresse des Unternehmens. Weitere Details wie Grund oder Ort der Abwesenheit und private Kontaktdaten werden nicht angegeben.
+
+ Bei längerer Abwesenheit sowie bei Ausscheiden eines Mitarbeiters ist das Unternehmen berechtigt, eine Weiterleitung von E-Mails bei Abwesenheit und/oder einen Zugriff auf empfangene bzw. versandte betriebliche E-Mails einzurichten, wenn dies für betriebliche Zwecke erforderlich ist und eine Abwesenheitsmitteilung nicht ausreicht. Der Mitarbeiter muss damit rechnen, dass dadurch auch private E-Mails versehentlich gelesen werden können. Mit Beendigung des Beschäftigungsverhältnisses steht die E-Mail-Adresse des jeweiligen Mitarbeiters nicht mehr für diesen zur weiteren Nutzung zur Verfügung. Die Mitarbeiter sind angehalten, ihre außerbetrieblichen Kommunikationspartner über diesen Umstand zu informieren.
 
 ### 9.1 Abwehr von Schadprogrammen (Firewall/Virenschutz)
 
@@ -301,11 +332,23 @@ Für alle anderen Speicherorte (z. B. lokale Festplatten ohne Datensicherung, US
 
 Die automatische Datensicherung darf nicht deaktiviert oder behindert werden. Private Informationen dürfen nicht auf Hardware oder Speicherorten des Unternehmens gespeichert werden.
 
+Die Datensicherung folgt der **3-2-1-1-0-Regel**:
+
+- **3** Kopien der Daten (die Originaldaten und zwei Sicherungen),
+- auf **2** unterschiedlichen Speichermedien bzw. Systemen,
+- davon **1** Kopie an einem anderen Standort (z. B. Rechenzentrum oder Cloud-Speicher),
+- davon **1** Kopie offline oder unveränderbar (z. B. getrennter Datenträger oder Speicher mit Löschschutz), sodass sie auch bei einem Hackerangriff nicht verschlüsselt oder gelöscht werden kann,
+- **0** Fehler bei der Prüfung: Sicherungen werden überwacht und die Wiederherstellung wird regelmäßig getestet.
+
 Die IT-Verantwortlichen testen mindestens alle sechs Monate, ob sich Daten aus der Datensicherung vollständig wiederherstellen lassen. Der Test wird dokumentiert. Eine Datensicherung, deren Wiederherstellung nie geprüft wurde, bietet keine verlässliche Sicherheit.
+
+Umfang, Häufigkeit und Ablauf der Datensicherung regelt das [Datensicherungskonzept](backup_concept.md).
 
 ## 14 E-Mail-Archivierung
 
 Sofern ein E-Mail-Archivsystem eingesetzt wird, werden E-Mails der Mailbox aus technischen und rechtlichen Gründen automatisch nach Erreichen eines definierten Alters in das Archivsystem übernommen.
+
+Geschäftsbriefe, Rechnungen und sonstige aufbewahrungspflichtige Unterlagen, die per E-Mail empfangen oder versendet werden, sind für die Dauer der gesetzlichen Aufbewahrungsfristen unveränderbar aufzubewahren. Die IT-Verantwortlichen stellen gemeinsam mit der Geschäftsführung bzw. der Steuerberatung sicher, dass die geltenden Fristen eingehalten werden. Nach Ablauf der Fristen werden die Daten gelöscht, sofern keine anderen Gründe für eine Aufbewahrung bestehen.
 
 ## 15 Homeoffice und Fernzugriff (VPN)
 
@@ -341,7 +384,12 @@ MFA-Anfragen, die nicht selbst ausgelöst wurden, sind immer abzulehnen und den 
 
 ### 16.3 E-Mail-Nutzung
 
-Der Mitarbeiter ist verpflichtet, eingehende E-Mails mit äußerster Sorgfalt zu prüfen. E-Mails, die in Bezug auf Absender, Betreffzeile und/oder Dateianhang verdächtig erscheinen, sind unverzüglich an die IT-Verantwortlichen mit dem Hinweis auf Spam/Phishing/Virus weiterzuleiten und anschließend sofort zu löschen. Keinesfalls darf ein verdächtiger Anhang vom Mitarbeiter selbst geöffnet werden.
+Der Mitarbeiter ist verpflichtet, eingehende E-Mails mit äußerster Sorgfalt zu prüfen. E-Mails, die in Bezug auf Absender, Betreffzeile und/oder Dateianhang verdächtig erscheinen, sind unverzüglich den IT-Verantwortlichen zu melden und anschließend zu löschen. Die Meldung erfolgt:
+
+- vorzugsweise über die Melde-Schaltfläche im E-Mail-Programm (z. B. „Phishing melden“), sofern die IT-Verantwortlichen diese eingerichtet haben,
+- andernfalls durch Weiterleiten **als Anlage** an die IT-Verantwortlichen mit dem Hinweis auf Spam/Phishing/Virus. Beim normalen Weiterleiten gehen technische Informationen verloren, die für die Prüfung benötigt werden.
+
+Keinesfalls darf ein verdächtiger Anhang oder Link vom Mitarbeiter selbst geöffnet werden.
 
 ### 16.4 Social Engineering/CEO Fraud
 
@@ -374,9 +422,29 @@ Diese Regel gilt ausnahmslos – auch dann, wenn die Anfrage scheinbar von der G
 - Firmeninterne Prozesse (z. B. Freigaben nach dem Vier-Augen-Prinzip) dürfen nicht umgangen werden, auch nicht auf Anweisung von Vorgesetzten oder Kollegen.
 - Passwörter und MFA-Codes werden niemals weitergegeben – auch nicht an die IT-Verantwortlichen. Seriöse IT-Dienstleister fragen nie danach.
 - Fernzugriff auf den eigenen Computer darf nur den bekannten IT-Verantwortlichen gewährt werden, und nur, wenn der Mitarbeiter den Kontakt selbst aufgenommen hat.
-- Informationen über das Unternehmen (z. B. Zuständigkeiten, Abwesenheiten, interne Abläufe) sind auch in sozialen Netzwerken und am Telefon zurückhaltend weiterzugeben.
+- Informationen über das Unternehmen (z. B. Zuständigkeiten, interne Abläufe, Gründe für Abwesenheiten) sind auch in sozialen Netzwerken und am Telefon zurückhaltend weiterzugeben. Die Angabe des Abwesenheitszeitraums in der Abwesenheitsnachricht ist zulässig (siehe [Abschnitt 9](#9-internet-anwendungen-e-mail-web)).
 
 Verdächtige Anfragen sind unverzüglich dem Vorgesetzten und den IT-Verantwortlichen zu melden (siehe [Abschnitt 23](#23-meldung-von-sicherheitsvorfällen-und-fehlerkultur)).
+
+### 16.5 Protokollierung und Schwachstellenscans
+
+Um Angriffe und technische Störungen frühzeitig zu erkennen, setzt das Unternehmen folgende Maßnahmen ein. Die Mitarbeiter werden hiermit darüber informiert.
+
+**Zentrale Protokollierung**
+
+- Sicherheitsrelevante Ereignisse der IT-Systeme werden zentral gespeichert und automatisch ausgewertet. Dazu zählen z. B. An- und Abmeldungen, fehlgeschlagene Anmeldeversuche, Änderungen an Benutzerkonten und Berechtigungen, Meldungen von Firewall und Virenschutz sowie Zugriffe aus dem Internet.
+- Zweck ist ausschließlich die Gewährleistung der Informationssicherheit: das Erkennen und Aufklären von Angriffen, Missbrauch und Störungen. Eine Leistungs- oder Verhaltenskontrolle der Mitarbeiter findet nicht statt.
+- Auf die Protokolldaten haben nur die IT-Verantwortlichen Zugriff. Die Protokolldaten verbleiben im Unternehmen; an externe Stellen werden ausschließlich Alarmmeldungen übermittelt.
+- Eine Auswertung bezogen auf einzelne Mitarbeiter erfolgt nur bei einem konkreten Verdacht auf einen Sicherheitsvorfall oder Missbrauch und nur im notwendigen Umfang.
+- Protokolldaten werden nur so lange gespeichert, wie es für diesen Zweck erforderlich ist, und danach automatisch gelöscht.
+
+**Schwachstellenscans**
+
+- Die IT-Verantwortlichen prüfen die IT-Systeme und Netzwerkgeräte des Unternehmens regelmäßig automatisiert auf bekannte Sicherheitslücken und Fehlkonfigurationen.
+- Die Scans erfassen technische Merkmale der Geräte (z. B. Betriebssystem, installierte Software, offene Netzwerkdienste), nicht aber Inhalte oder die Tätigkeit der Mitarbeiter.
+- Scans und Sicherheitssoftware dürfen nicht behindert oder umgangen werden.
+
+Näheres regelt das Dokument [Schwachstellen- und Patchmanagement](patch_management.md).
 
 ## 17 Drucken und Einscannen von Dokumenten
 
@@ -398,7 +466,7 @@ Alle Mitarbeiter werden darauf hingewiesen und stimmen zu, dass alle Systeme ele
 
 ## 21 Anwendung auf Mobiltelefone
 
-Die Vorschriften dieser Richtlinie gelten – soweit anwendbar – auch für mobile Geräte, die das Unternehmen dem Mitarbeiter zur Verfügung stellt, insbesondere für Mobiltelefone. Der Mitarbeiter ist dafür verantwortlich, dass seine Nutzung die im Tarif enthaltenen Leistungen (z. B. Gesprächsminuten, SMS, Datenvolumen) nicht übersteigt. Sofern sich der Mitarbeiter im Ausland aufhält, ist er verpflichtet, rechtzeitig vor Abreise von den IT-Verantwortlichen passende Pakete freischalten zu lassen. Bei Verlust bzw. Diebstahl des Mobiltelefons sind unverzüglich die IT-Verantwortlichen zu verständigen, damit das Mobiltelefon gesperrt werden kann. Die private Nutzung von Mobiltelefonen ist bis auf Weiteres gestattet, sofern sie im Rahmen der im Tarif enthaltenen Leistungen bleibt. Der Mitarbeiter stimmt ausdrücklich der regelmäßigen Protokollierung von Anruflisten zu.
+Die Vorschriften dieser Richtlinie gelten – soweit anwendbar – auch für mobile Geräte, die das Unternehmen dem Mitarbeiter zur Verfügung stellt, insbesondere für Mobiltelefone. Sofern sich der Mitarbeiter im Ausland aufhält, ist er verpflichtet, rechtzeitig vor Abreise von den IT-Verantwortlichen passende Pakete freischalten zu lassen. Bei Verlust bzw. Diebstahl des Mobiltelefons sind unverzüglich die IT-Verantwortlichen zu verständigen, damit das Mobiltelefon gesperrt werden kann. Die private Nutzung von Mobiltelefonen des Unternehmens ist untersagt. Der Mitarbeiter stimmt ausdrücklich der regelmäßigen Protokollierung von Anruflisten zu.
 
 ## 22 Schulung und Sensibilisierung
 
@@ -423,7 +491,7 @@ Den IT-Verantwortlichen unverzüglich zu melden sind insbesondere:
 - der Verdacht, dass eine andere Person ein Passwort kennt
 - beobachtete Sicherheitslücken oder Verstöße gegen diese Richtlinie
 
-Bei Verdacht auf Schadsoftware ist das betroffene Gerät sofort vom Netzwerk zu trennen (Netzwerkkabel ziehen, WLAN ausschalten), aber nicht herunterzufahren. Weitere Schritte sind nicht selbst zu unternehmen, sondern den IT-Verantwortlichen zu überlassen.
+Bei Verdacht auf Schadsoftware ist das betroffene Gerät sofort vom Netzwerk zu trennen (Netzwerkkabel ziehen, WLAN ausschalten), aber nicht herunterzufahren. Weitere Schritte sind nicht selbst zu unternehmen, sondern den IT-Verantwortlichen zu überlassen. Schwerwiegende Vorfälle werden nach dem [Notfallplan](emergency_plan.md) behandelt.
 
 Wer einen Fehler oder Vorfall unverzüglich und ehrlich meldet, hat keine Nachteile zu befürchten – das gilt ausdrücklich auch für eigene Fehler. Gemeldete Vorfälle dienen dazu, aus ihnen zu lernen und die Sicherheit zu verbessern, nicht dazu, Schuldige zu suchen.
 
@@ -431,7 +499,7 @@ Im Zweifel gilt: lieber einmal zu viel melden als einmal zu wenig. Niemand muss 
 
 ## 24 Folgen des Zuwiderhandelns
 
-Die Einhaltung der IT-Richtlinie wird überprüft und kontrolliert, um das Unternehmen vor strafrechtlicher Verfolgung und Schaden zu schützen. Wird ein Verstoß eines Mitarbeiters gegen diese Richtlinien festgestellt, so kann der Zugang zu den zur Verfügung gestellten Systemen ohne Vorankündigung durch die IT-Verantwortlichen gesperrt werden. Im Zuge dieser Maßnahme werden sowohl der Mitarbeiter als auch der Vorgesetzte umgehend davon in Kenntnis gesetzt. Eine Sperre kann nur in Abstimmung mit dem Vorgesetzten aufgehoben werden. Bei vorsätzlichen oder grob fahrlässigen Verstößen hat der Mitarbeiter außerdem mit entsprechenden dienstrechtlichen Folgen zu rechnen. Fehler, die unverzüglich gemeldet werden, sind davon ausgenommen (siehe [Abschnitt 23](#23-meldung-von-sicherheitsvorfällen-und-fehlerkultur)).
+Die Einhaltung dieser Richtlinie wird überprüft und kontrolliert, um das Unternehmen vor strafrechtlicher Verfolgung und Schaden zu schützen. Wird ein Verstoß eines Mitarbeiters gegen diese Richtlinien festgestellt, so kann der Zugang zu den zur Verfügung gestellten Systemen ohne Vorankündigung durch die IT-Verantwortlichen gesperrt werden. Im Zuge dieser Maßnahme werden sowohl der Mitarbeiter als auch der Vorgesetzte umgehend davon in Kenntnis gesetzt. Eine Sperre kann nur in Abstimmung mit dem Vorgesetzten aufgehoben werden. Bei vorsätzlichen oder grob fahrlässigen Verstößen hat der Mitarbeiter außerdem mit entsprechenden dienstrechtlichen Folgen zu rechnen. Unabsichtliche Fehler, die unverzüglich gemeldet werden, sind davon ausgenommen (siehe [Abschnitt 23](#23-meldung-von-sicherheitsvorfällen-und-fehlerkultur)).
 
 ---
 

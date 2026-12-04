@@ -1,5 +1,12 @@
 # Zugriffs- und Berechtigungsmanagement
 
+| Angabe | Wert |
+|---|---|
+| Version | [1.0] |
+| Gültig ab | [TT.MM.JJJJ] |
+| Freigegeben durch | [Name, Geschäftsführung] |
+| Nächste Überprüfung | [TT.MM.JJJJ] |
+
 *(Funktions-)Bezeichnungen, die in der männlichen Form genannt werden, beziehen sich auf weibliche und männliche Personen gleichermaßen.*
 
 Dieser Leitfaden ergänzt die [Informationssicherheits-Richtlinie](it_sec_policy.md) und richtet sich an die IT-Verantwortlichen, die Geschäftsführung und alle Vorgesetzten, die über Zugriffsrechte entscheiden.
@@ -10,7 +17,7 @@ Ziel ist es, Zugriffe auf Dateien und Programme auf das erforderliche Ausmaß zu
 
 - **Need-to-know-Prinzip (Erforderlichkeitsprinzip):** Jeder erhält nur Zugriff auf die Informationen, die er für seine Aufgaben benötigt.
 - **Least-Privilege-Prinzip (Prinzip der geringsten Berechtigungen):** Jeder erhält nur die Rechte, die er für seine Aufgaben benötigt – z. B. Lesen statt Ändern, Benutzer statt Administrator.
-- **Eine Person, ein Konto:** Jedes Benutzerkonto ist genau einer Person zugeordnet. Geteilte Konten sind nicht zulässig.
+- **Eine Person, ein Konto:** Jedes Benutzerkonto ist genau einer Person zugeordnet. Geteilte Konten sind nicht zulässig. Ausnahmen gelten nur für IT-Dienstleister ([Abschnitt 5](#5-externe-personen-und-dienstleister)), technische Konten ([Abschnitt 7](#7-technische-konten-dienstkonten)) und Notfall-Administratorkonten ([Abschnitt 8](#8-notfall-administratorkonten-break-glass)).
 - **Trennung von Administration und täglicher Arbeit:** Administrative Tätigkeiten erfolgen ausschließlich mit eigenen Administratorkonten.
 - **Regelmäßige Überprüfung:** Berechtigungen werden regelmäßig überprüft und nicht mehr benötigte Rechte entzogen.
 
@@ -24,6 +31,8 @@ Ziel ist es, Zugriffe auf Dateien und Programme auf das erforderliche Ausmaß zu
 4. [Dokumentation und regelmäßige Überprüfung](#4-dokumentation-und-regelmäßige-überprüfung)
 5. [Externe Personen und Dienstleister](#5-externe-personen-und-dienstleister)
 6. [Personelle Veränderungen](#6-personelle-veränderungen)
+7. [Technische Konten (Dienstkonten)](#7-technische-konten-dienstkonten)
+8. [Notfall-Administratorkonten (Break-Glass)](#8-notfall-administratorkonten-break-glass)
 
 ---
 
@@ -54,12 +63,12 @@ Die Verwaltung von Benutzern ist ein kritischer Bereich. Es ist genau zu regeln,
 - Administratorrechte werden nur an wenige Personen vergeben. Für Administratorkonten ist die Mehr-Faktor-Authentifizierung verpflichtend (siehe [Informationssicherheits-Richtlinie, Abschnitt 16.2](it_sec_policy.md#162-mehr-faktor-authentifizierung-mfa)).
 - Zugriffsrechte auf Systemverzeichnisse und Systemdateien sind restriktiv eingeschränkt.
 - Bei personellen Veränderungen werden nicht mehr benötigte Benutzerkonten und Berechtigungen entfernt (siehe [Abschnitt 6](#6-personelle-veränderungen)).
-- Bei längerer Abwesenheit (z. B. Karenz oder längerem Krankenstand) werden Benutzerkonten vorübergehend gesperrt.
+- Bei längerer Abwesenheit (z. B. Karenz bzw. Elternzeit oder längerem Krankenstand) werden Benutzerkonten vorübergehend gesperrt.
 - Werden für die Zugriffskontrolle Chipkarten, Schlüssel oder Sicherheitstoken eingesetzt, werden Ausgabe und Rückgabe dokumentiert. Die Mitarbeiter werden im richtigen Umgang damit geschult.
 
 ## 4 Dokumentation und regelmäßige Überprüfung
 
-- Es ist dokumentiert, welche Benutzerkonten, Benutzergruppen und Rollen bzw. Rechteprofile bestehen, wem sie zugeordnet sind und wer sie freigegeben hat.
+- Es ist dokumentiert, welche Benutzerkonten, Benutzergruppen und Rollen bzw. Rechteprofile bestehen, wem sie zugeordnet sind und wer sie freigegeben hat. Technische Konten und Notfall-Administratorkonten sind darin ebenfalls erfasst.
 - Die IT-Verantwortlichen überprüfen gemeinsam mit den Vorgesetzten mindestens einmal jährlich, ob die Dokumentation dem tatsächlichen Stand entspricht und ob die vergebenen Rechte noch den aktuellen Aufgaben und den Sicherheitsanforderungen entsprechen. So wird verhindert, dass sich über die Jahre unbemerkt Rechte ansammeln (sogenannter Privilege Creep).
 - Nicht mehr benötigte Rechte werden entzogen, nicht mehr benötigte Benutzerkonten gelöscht. Die Überprüfung wird dokumentiert.
 - Die Dokumentation ist vor unberechtigtem Zugriff geschützt und in die Datensicherung einbezogen.
@@ -72,19 +81,38 @@ Betriebsfremde Personen – z. B. Reinigungspersonal, Handwerker oder IT-Dienstl
 - Verarbeitet ein Dienstleister personenbezogene Daten im Auftrag des Unternehmens, wird ein Auftragsverarbeitungsvertrag (AVV) abgeschlossen.
 - Für externes Personal, das nur kurzfristig oder einmalig zum Einsatz kommt, gelten dieselben Regeln wie für Besucher: Der Aufenthalt in sicherheitsrelevanten Bereichen ist nur in Begleitung von Mitarbeitern des Unternehmens erlaubt.
 - Ist eine ständige Begleitung nicht möglich, werden zumindest die persönlichen Arbeitsbereiche gesichert (Schreibtisch und Schrank absperren, Computer sperren).
-- IT-Dienstleister dürfen für ihre Mitarbeiter ein gemeinsames Benutzerkonto nutzen, sofern vertraglich sichergestellt ist, dass
-  - der Dienstleister jederzeit nachvollziehen kann, welcher seiner Mitarbeiter wann auf welche Systeme zugegriffen hat, und diese Information auf Anfrage zur Verfügung stellt,
-  - die Zugangsdaten geändert werden, sobald ein Mitarbeiter des Dienstleisters ausscheidet,
-  - das Konto mit Mehr-Faktor-Authentifizierung geschützt ist.
+- Zugänge externer Personen sind befristet und werden spätestens bei Vertragsende entfernt.
+
+**Dienstleister**
+
+Für ein kleines oder mittleres Unternehmen ist es nicht praktikabel, für jeden einzelnen Mitarbeiter eines IT-Dienstleisters eigene Konten anzulegen und laufend zu pflegen. Dienstleister können daher Konten für den Dienstleister als Ganzes erhalten; die Verwaltung seiner Mitarbeiter liegt beim Dienstleister. Voraussetzung ist ein Vertrag, in dem der Dienstleister:
+
+- die Verantwortung für alle Zugriffe über seine Konten übernimmt, einschließlich der Auswahl, Verpflichtung zur Vertraulichkeit und Schulung seiner Mitarbeiter,
+- die Zugangsdaten sicher verwaltet und ändert, sobald ein Mitarbeiter des Dienstleisters ausscheidet, der sie kannte,
+- die Konten mit Mehr-Faktor-Authentifizierung schützt,
+- Sicherheitsvorfälle, die das Unternehmen betreffen, unverzüglich meldet.
+
+Für Fernwartungszugänge gilt:
+
 - Fernwartungszugänge sind mit Mehr-Faktor-Authentifizierung geschützt.
-- Dauerhafte Fernwartungszugänge (z. B. für Überwachung, Updates und Datensicherung) sind zulässig, wenn sie über eine gesicherte Plattform des Dienstleisters erfolgen, jeder Zugriff protokolliert wird und das Unternehmen auf Anfrage Einsicht in die Protokolle erhält.
+- Dauerhafte Fernwartungszugänge (z. B. für Überwachung, Updates und Datensicherung) sind zulässig, wenn sie über eine gesicherte Plattform des Dienstleisters erfolgen.
 - Fernwartungszugänge, die nur gelegentlich benötigt werden, werden nur bei Bedarf freigeschaltet.
 - Auf einen Computer, an dem gerade ein Mitarbeiter arbeitet, wird nur nach Ankündigung bzw. mit dessen Zustimmung zugegriffen.
-- Zugänge externer Personen sind befristet und werden spätestens bei Vertragsende entfernt.
+- Bei Vertragsende werden alle Zugänge des Dienstleisters entfernt und alle Zugangsdaten geändert, die ihm bekannt waren.
 
 ## 6 Personelle Veränderungen
 
-Bei personellen Veränderungen – insbesondere beim Ausscheiden von Mitarbeitern – sind die folgenden Punkte zu erledigen. Die Checkliste ergänzt die Regeln in der [Informationssicherheits-Richtlinie, Abschnitt 6](it_sec_policy.md#6-eintritt-wechsel-und-austritt-von-mitarbeitern).
+Bei personellen Veränderungen sind die folgenden Punkte zu erledigen. Die Checkliste ergänzt die Regeln in der [Informationssicherheits-Richtlinie, Abschnitt 6](it_sec_policy.md#6-eintritt-wechsel-und-austritt-von-mitarbeitern).
+
+**Eintritt**
+
+- Der Vorgesetzte beantragt rechtzeitig vor dem ersten Arbeitstag die benötigten Benutzerkonten, Berechtigungen und Geräte bei den IT-Verantwortlichen.
+- Berechtigungen werden anhand der Rolle bzw. Funktion vergeben; Rechte eines Vorgängers oder Kollegen werden nicht einfach kopiert.
+- Jeder neue Mitarbeiter erhält ein eigenes, neues Benutzerkonto. Bestehende Konten ausgeschiedener Mitarbeiter werden nicht weitergegeben.
+- Das Erstpasswort ist einmalig gültig und muss bei der ersten Anmeldung geändert werden. Es wird persönlich oder auf einem getrennten Weg übergeben.
+- Die Mehr-Faktor-Authentifizierung wird gemeinsam mit dem Mitarbeiter eingerichtet.
+- Ausgegebene Geräte, Schlüssel, Zutrittskarten und Sicherheitstoken werden dokumentiert (siehe [Inventar der Geräte und Software](asset_inventory.md)).
+- Der Mitarbeiter wird vor Arbeitsbeginn in die Informationssicherheits-Richtlinie eingewiesen und bestätigt die Kenntnisnahme schriftlich.
 
 **Wechsel der Aufgaben**
 
@@ -97,6 +125,51 @@ Bei personellen Veränderungen – insbesondere beim Ausscheiden von Mitarbeiter
 - Spätestens am letzten Arbeitstag werden sämtliche Zugangsberechtigungen und Zugriffsrechte entzogen bzw. die Benutzerkonten gesperrt – auch Fernzugänge (VPN), Cloud-Dienste und externe Portale.
 - Für MFA registrierte Geräte und Authenticator-Apps werden aus allen Konten entfernt.
 - Zugangsdaten, die der Person im Rahmen einer genehmigten Ausnahme bekannt waren, werden sofort geändert.
-- Scheiden Administratoren oder andere Schlüsselpersonen aus, werden alle Passwörter geändert, die ihnen bekannt waren – einschließlich Notfall- und Gerätezugängen (z. B. Router, Firewall, WLAN).
+- Scheiden Administratoren oder andere Schlüsselpersonen aus, werden alle Passwörter geändert, die ihnen bekannt waren – einschließlich technischer Konten, Notfall- und Gerätezugängen (z. B. Router, Firewall, WLAN). Der Notfallumschlag wird erneuert.
 - Bestehende Benutzerkonten werden nicht an neue Mitarbeiter weitergegeben. Jeder neue Mitarbeiter erhält ein eigenes, neues Konto.
-- Der Umgang mit dem E-Mail-Postfach (Abwesenheitsnachricht, Weiterleitung, Zugriff) erfolgt gemäß der [Informationssicherheits-Richtlinie](it_sec_policy.md).
+- Der Umgang mit dem E-Mail-Postfach (Abwesenheitsnachricht, Weiterleitung, Zugriff) erfolgt gemäß der [Informationssicherheits-Richtlinie, Abschnitt 9](it_sec_policy.md#9-internet-anwendungen-e-mail-web).
+
+## 7 Technische Konten (Dienstkonten)
+
+**Was sind technische Konten?**
+
+Technische Konten (auch Dienst- oder Servicekonten) werden nicht von einer Person, sondern von Programmen und Geräten verwendet, um sich automatisch bei anderen Systemen anzumelden. Beispiele:
+
+- die Datensicherungssoftware, die auf Server und Netzlaufwerke zugreift
+- ein Multifunktionsgerät, das eingescannte Dokumente in einem Netzwerkordner ablegt
+- ein Überwachungs- oder Protokollierungssystem, das Daten von Servern und Netzwerkgeräten abruft
+- eine Anwendung, die auf eine Datenbank oder über eine Schnittstelle (API) auf einen Cloud-Dienst zugreift
+
+**Wann sind sie zu verwenden?**
+
+Ein technisches Konto wird immer dann eingesetzt, wenn ein Programm oder Gerät dauerhaft und ohne Zutun einer Person auf ein anderes System zugreifen muss. Persönliche Benutzerkonten dürfen dafür nicht verwendet werden: Sonst funktioniert der Vorgang nicht mehr, sobald der Mitarbeiter sein Passwort ändert oder das Unternehmen verlässt, und Zugriffe lassen sich nicht mehr eindeutig zuordnen. Umgekehrt dürfen technische Konten nie von Personen für ihre tägliche Arbeit verwendet werden.
+
+**Regeln**
+
+- Jedes technische Konto hat eine namentlich benannte verantwortliche Person (in der Regel die IT-Verantwortlichen) und einen dokumentierten Zweck.
+- Für jeden Zweck bzw. jedes System wird ein eigenes technisches Konto angelegt; ein Konto wird nicht für mehrere Zwecke wiederverwendet.
+- Das Konto erhält nur die Rechte, die für seinen Zweck erforderlich sind (z. B. Schreibrecht nur auf den Scan-Ordner, nicht auf das gesamte Netzlaufwerk). Administratorrechte werden nur vergeben, wenn es technisch nicht anders möglich ist.
+- Die interaktive Anmeldung (am Bildschirm, per Remotedesktop oder im Webportal) ist – soweit technisch möglich – gesperrt. Ebenso wird der Zugriff auf die Systeme und Netzwerkbereiche beschränkt, von denen aus das Konto tatsächlich genutzt wird.
+- Technische Konten erhalten kein E-Mail-Postfach und keinen Internetzugang, sofern ihr Zweck dies nicht erfordert.
+- Das Passwort ist zufällig erzeugt und mindestens 24 Zeichen lang und wird im Passwortmanager hinterlegt. Wo möglich, werden statt Passwörtern Zertifikate, Schlüssel oder vom System automatisch verwaltete Dienstkonten verwendet.
+- Da Mehr-Faktor-Authentifizierung bei technischen Konten meist nicht möglich ist, wird dies durch die oben genannten Einschränkungen und durch Überwachung ausgeglichen.
+- Das Passwort wird geändert, wenn eine Person ausscheidet, die es kannte, oder wenn der Verdacht besteht, dass es bekannt geworden ist.
+- Anmeldungen technischer Konten werden protokolliert. Ungewöhnliche Anmeldungen (z. B. interaktiv, von unbekannten Geräten oder zu ungewöhnlichen Zeiten) lösen einen Alarm aus.
+- Technische Konten werden in die jährliche Überprüfung ([Abschnitt 4](#4-dokumentation-und-regelmäßige-überprüfung)) einbezogen und gelöscht, sobald das zugehörige System oder Programm außer Betrieb genommen wird.
+
+## 8 Notfall-Administratorkonten (Break-Glass)
+
+**Zweck**
+
+Ein Notfall-Administratorkonto ermöglicht den administrativen Zugriff auf kritische Systeme, wenn die regulären Administratorzugänge nicht funktionieren – z. B. wenn der Dienst für die Mehr-Faktor-Authentifizierung ausfällt, Administratorkonten gesperrt oder kompromittiert sind oder die zuständigen Personen nicht erreichbar sind. Der Name „Break-Glass“ verweist auf den Notfallschalter hinter Glas, der nur im Ernstfall eingeschlagen wird.
+
+**Regeln**
+
+- Für jedes kritische System, bei dem ein Ausfall der regulären Administratorzugänge den Geschäftsbetrieb gefährden würde (z. B. Cloud-Plattform bzw. E-Mail-Dienst, Firewall, Passwortmanager, Virtualisierung, Speichersystem), wird ein Notfall-Administratorkonto eingerichtet – höchstens zwei pro System.
+- Notfall-Administratorkonten sind keiner Person zugeordnet und werden niemals für die tägliche Arbeit oder für geplante Wartungsarbeiten verwendet.
+- Sie sind nicht von denselben Komponenten abhängig wie die regulären Administratorkonten (z. B. nicht vom selben MFA-Dienst oder Verzeichnisdienst), damit sie auch bei deren Ausfall funktionieren.
+- Das Passwort ist zufällig erzeugt und mindestens 24 Zeichen lang. Wird MFA verwendet, kommt ein Hardware-Sicherheitsschlüssel zum Einsatz, der ebenfalls sicher hinterlegt wird.
+- Die Zugangsdaten werden ausschließlich im Notfallumschlag hinterlegt (siehe [Notfallplan, Abschnitt 5.4](emergency_plan.md#54-passwörter-und-token)), nicht im täglich genutzten Passwortmanager. Hardware-Sicherheitsschlüssel werden gemeinsam mit dem Notfallumschlag aufbewahrt.
+- Jede Anmeldung mit einem Notfall-Administratorkonto löst sofort einen Alarm bei den IT-Verantwortlichen und der Geschäftsführung aus.
+- Nach jeder Verwendung wird die Verwendung im [Notfall-Logbuch](emergency_log.md) dokumentiert, das Passwort geändert und der Notfallumschlag erneuert.
+- Die Funktion der Notfall-Administratorkonten wird mindestens einmal jährlich getestet, z. B. im Rahmen des Praxistests des Notfallplans. Auch der Test wird dokumentiert und löst den Wechsel des Passworts aus.
