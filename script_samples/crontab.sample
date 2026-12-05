@@ -21,8 +21,9 @@ STACK=/home/pk/Cybersecurity_Stack
 
 # m  h  dom mon dow  user  command
 
-# Download all new web host logs (all accounts / domains in webhosts.conf) into the Filebeat ingest folder (02:15 daily)
-15 2  *   *   *    pk    $STACK/script_samples/fetch_webhost_logs.sh >/dev/null
+# Daily scripts (web host log download, retro-hunt, ...) are NOT listed here: every executable
+# *.sh / *.py in $STACK/scripts runs at 03:00 via /etc/cron.d/soc-scripts (setup_on_debian_13.sh).
+# Copy a template from script_samples/ to scripts/ to activate it.
 
 # Check that the nightly Elasticsearch snapshot (00:30 UTC) succeeded (07:00 daily).
 # Exit code != 0 -> message in syslog; cron mails the error output.

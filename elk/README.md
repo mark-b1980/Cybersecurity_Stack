@@ -9,7 +9,7 @@ Work through these steps in order. Everything that can be automated runs in the 
 | # | Step | How |
 |---|---|---|
 | 1 | Host prepared (Debian 13, Docker, ufw ports) – size it per [0.1](#01-host-sizing-single-host) | `sudo ./setup_on_debian_13.sh` (repo root), then SSH MFA: `sudo ./host_hardening/ssh_mfa.sh` ([guide](../host_hardening/README.md)) |
-| 2 | Install ELK, get the `elastic` password | `./initial_setup.sh` as the uid 1000 user (asks for the optional threat intel keys – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) → note the password, store `elk/.env` in the password manager |
+| 2 | Install ELK, get the `elastic` password | `./initial_setup.sh` as the uid 1000 user (asks for the guest networks and the optional threat intel keys – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) → note the password, store `elk/.env` in the password manager |
 | 3 | Automatic Kibana configuration (runs in step 2 and on every `./restart.sh`) | `kibana_setup.sh`: integrations (system, windows, pfSense assets), agent policies, data views · `detection_rules.sh`: prebuilt + own rules ([7](#7-detection-rules)) |
 | 4 | Log in to Kibana | `http://<ELK_IP>:5601`, user `elastic` |
 | 5 | pfSense sends logs, NetFlow | [2.3](#23-pfsense--step-by-step) a–g |
@@ -467,7 +467,7 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 
 Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enrolled agents ([6](#6-endpoint-enrollment-elastic-agent)); SMART warnings on Linux need `smartmontools` (`smartd`) on the host. The stack host itself is covered by `script_samples/heartbeat.sh` (disk) until it is enrolled.
 
-**Per client – `detection_rules/custom_vars.conf`:**
+**Per site – `detection_rules/custom_vars.conf`** (git-ignored; created from `custom_vars.conf.sample` by `initial_setup.sh`, which asks for `DNS_SERVERS` and `EXCLUDED_HOSTS`):
 
 | Value | Meaning |
 |---|---|
@@ -517,6 +517,45 @@ Indicator feeds are pulled by the agent in the Fleet Server container (no extra 
 
 Not included on purpose: Spamhaus DROP / Emerging Threats (already **blocked** on the pfSense by pfBlockerNG), MISP / OpenCTI (need an own threat intel platform), commercial feeds.
 
+### 7.3 Retro-hunt – accessed before it was blocked
+
+New entries on a block list are often added hours or days **after** the first clients reached the phishing site or C2 server. `scripts/hunt-accessed-before-blocked.py` runs daily (03:00, all scripts in `scripts/`, see below) and closes this gap:
+
+1. downloads the security feeds of the pfBlockerNG baseline itself (read from `pfsense/pfblock_feeds_snippet.xml`): IP groups `PRI1`, `PRI2`, `PRI4`; DNSBL groups `Malicious`, `Malicious2`, `Phishing`, `Compilation`, `Firebog_Malicious`, `Cryptojackers` (ads, trackers, scanners are not hunted),
+2. compares each feed with the previous day's copy (`elk/data/hunts/accessed-before-blocked/`) → **new entries only**,
+3. searches them in the last 7 days of pfSense DNS queries (unbound) and NetFlow (only connections with ≥ 1000 bytes – not mere blocked attempts),
+4. every hit → message to port 5142 → **high alert** "SOC - Stack message received" within ≤ 5 minutes, e.g. `Retro-hunt: 192.168.2.4 resolved evil-login.example (4x, …) - now blocked by feed PhishTank`.
+
+The first run only stores the baseline. Platforms that host user content (Google, Microsoft, Dropbox, GitHub, …) and the pfSense DNSBL whitelist are ignored for domains; `EXCLUDED_HOSTS` from `custom_vars.conf` and the stack host are ignored as clients. Manual run: `scripts/hunt-accessed-before-blocked.py --dry-run [--days 14]` (prints hits, no alerts, no state change). Response to a hit: check the client (Velociraptor / AV scan), for phishing domains ask the user whether credentials were entered → reset password, revoke sessions.
+
+### 7.4 Hunt: new devices on the network
+
+`scripts/hunt-new-devices.py` (daily, 03:00) keeps an inventory of every device seen (`elk/data/hunts/new-devices/state.json`) and reports via port 5142 (**high alert**):
+
+| Finding | Source |
+|---|---|
+| **new MAC address** – with manufacturer (MAC prefix, package `ieee-data`) or "randomized MAC" (phones) | pfSense DHCP server log (ISC dhcpd or Kea) |
+| **known device on a new interface / network** (e.g. a client in the server VLAN) | DHCP log (ISC dhcpd only – Kea does not log the interface) |
+| **new active IP without DHCP lease** – manually configured device, rogue device | NetFlow |
+
+- **Guest networks** are ignored: `initial_setup.sh` asks for them (subnet of the guest Wi-Fi – the SSID is not in the logs) and writes `GUEST_NETWORKS` to the git-ignored `scripts/custom_vars.conf`. Change it there any time.
+- **DHCP logs:** pfSense `Status` -> `System Logs` -> `Settings` -> Remote Syslog Contents must include **DHCP events** (part of `Everything`, [2.3](#23-pfsense--step-by-step) a). Without DHCP logs only the NetFlow part works (no MAC / manufacturer).
+- First run learns all devices of the last 7 days (no alerts). Re-learn: delete `state.json`. Manual check: `scripts/hunt-new-devices.py --dry-run`.
+- Response: identify the device (MAC manufacturer, host name, switch port / AP), confirm with the customer contact, block the MAC on the switch / in the pfSense if unknown.
+
+### 7.5 Hunt: new admin connections (lateral movement)
+
+`scripts/hunt-new-admin-conn.py` (daily, 03:00) remembers every internal connection over an admin protocol – **SMB / RPC** (445, 139, 135), **RDP** (3389), **WinRM** (5985/5986), **SSH** (22), **VNC** (5900) – and reports a source → destination pair that was **not seen in the last 30 days** (high alert), e.g. `New admin connection 192.168.2.4 -> 192.168.2.5 via SMB`. Attackers spread from the first infected PC exactly like this; clients normally talk to servers, not to each other.
+
+| Source | Sees |
+|---|---|
+| NetFlow | connections **between** networks / VLANs (routed via the pfSense) – traffic inside one subnet goes over the switch and is not visible |
+| Windows Security log (agents) | RDP logons (4624, type 10) incl. source IP – also inside one subnet |
+
+**Noise control:** a destination + protocol already used by ≥ 3 different sources is an established service (file server on SMB, terminal server on RDP) – new clients using it are not reported. Ignored: `EXCLUDED_HOSTS` (`detection_rules/custom_vars.conf`: pentest workstation; the stack host = GVM is added automatically) and **`ADMIN_SOURCES`** in `scripts/custom_vars.conf` (admin PC, RMM / backup / management server – enter them per site), guest networks, NetFlow sessions < 2 kB (scans are covered by the rule "Internal port scan"). First run learns 30 days (no alerts) – the first days after a new installation can be noisier, add legitimate admin hosts to `ADMIN_SOURCES`. Manual check: `scripts/hunt-new-admin-conn.py --dry-run`.
+
+**Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-scripts` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helper `stack_event.sh` is skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py`; site settings for the hunts are in the git-ignored `scripts/custom_vars.conf` (created by `initial_setup.sh`).
+
 **Alerts** appear in Kibana -> `Security` -> `Alerts`. Forwarding alerts to the SOC is not implemented yet (Basic license has no e-mail / webhook actions) – see `TODO.md`.
 
 ## 5. Scripts
@@ -527,6 +566,9 @@ Not included on purpose: Spamhaus DROP / Emerging Threats (already **blocked** o
 | `restart.sh` | Create the `data/` directories (migrates the old flat layout), restart the stack, then run `kibana_setup.sh` and `detection_rules.sh` |
 | `kibana_setup.sh` | Integrations, agent policies, data views (idempotent) – [2.2](#22-kibana--automatic-setup-integrations-data-views) |
 | `detection_rules.sh` | Prebuilt rule baseline, tuning list, own rules (idempotent) – [7](#7-detection-rules) |
+| `../scripts/hunt-accessed-before-blocked.py` | Daily retro-hunt: newly blocked IPs / domains accessed in the last 7 days – [7.3](#73-retro-hunt--accessed-before-it-was-blocked) |
+| `../scripts/hunt-new-devices.py` | Daily hunt: new devices (MAC / IP) on the network – [7.4](#74-hunt-new-devices-on-the-network) |
+| `../scripts/hunt-new-admin-conn.py` | Daily hunt: new admin connections between internal hosts – [7.5](#75-hunt-new-admin-connections-lateral-movement) |
 | `agent_enrollment.sh` | Print the Elastic Agent install commands for Windows / Linux / macOS – [6](#6-endpoint-enrollment-elastic-agent) |
 | `hard_reset.sh` | **Start from scratch** (asks for confirmation): stop the stack, delete **all** of `data/` (incl. snapshots) and `.env`, run `initial_setup.sh`, then fetch the web host logs again |
 | `snapshot_status.sh` | List snapshots, check the last one is recent |

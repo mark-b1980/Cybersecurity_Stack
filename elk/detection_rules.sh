@@ -95,6 +95,11 @@ done < <(conf_lines "$CONF/disabled_rules.conf")
 
 # 4. Import own rules (overwrite = the repository version wins).
 #    {{NAME}} placeholders are filled from custom_vars.conf by render_custom.py.
+if [[ ! -f "$CONF/custom_vars.conf" ]]; then
+  cp "$CONF/custom_vars.conf.sample" "$CONF/custom_vars.conf"
+  echo "WARNING: $CONF/custom_vars.conf was missing - created from the template. Set DNS_SERVERS"
+  echo "         (pfSense IP of every network) and EXCLUDED_HOSTS there, then run ./detection_rules.sh again."
+fi
 files=("$CONF"/custom/*.ndjson)
 if [[ -e "${files[0]}" ]]; then
   echo "Importing custom rules: ${files[*]##*/}"

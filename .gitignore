@@ -2,6 +2,7 @@ CLAUDE.md
 
 # Active scripts
 scripts/*
+!scripts/hunt-*.py
 
 # Data- and config-folders
 **/data/*
@@ -26,3 +27,6 @@ TODO.md
 
 # client-specific web host list (script_samples)
 script_samples/webhosts.conf
+
+# site-specific detection rule values (template: custom_vars.conf.sample)
+elk/detection_rules/custom_vars.conf

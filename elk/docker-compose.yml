@@ -100,9 +100,15 @@ services:
           "priority": 250,
           "template": {
             "settings": { "index.lifecycle.name": "netflow-30d", "index.number_of_replicas": 0 },
-            "mappings": { "dynamic_templates": [
-              { "addresses": { "match": "*_addr", "mapping": { "type": "ip" } } }
-            ] }
+            "mappings": {
+              "dynamic_templates": [
+                { "addresses": { "match": "*_addr", "mapping": { "type": "ip" } } }
+              ],
+              "properties": {
+                "source":      { "properties": { "ip": { "type": "ip" }, "port": { "type": "long" } } },
+                "destination": { "properties": { "ip": { "type": "ip" }, "port": { "type": "long" } } }
+              }
+            }
           }
         }'
 
