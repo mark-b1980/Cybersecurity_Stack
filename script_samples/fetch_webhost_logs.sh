@@ -1,68 +1,101 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------
-# fetch_webhost_logs.sh - download yesterday's web server logs from
-# a web host via scp and drop them into the Filebeat ingest folder,
-# so they are indexed into Elasticsearch automatically.
+# fetch_webhost_logs.sh - download all new web server access logs from one
+# or more web hosting accounts (each account may host several domains) via
+# SSH into the Filebeat ingest folder. Filebeat parses them as Apache / Nginx
+# "combined" logs (logs-apache.access-default) -> web attack detection rules.
 #
-# Assumes SSH key authentication to the web host is already set up
-# (key in ~/.ssh, host key in ~/.ssh/known_hosts).
+# Accounts: one line per account in webhosts.conf (copy webhosts.conf.sample).
+# SSH uses the default keys of the user running the script (~/.ssh/id_ed25519 ...):
+# add the PUBLIC key to the web host once; host key must be in ~/.ssh/known_hosts.
 #
-# Usage: ./fetch_webhost_logs.sh            -> yesterday's logs
-#        ./fetch_webhost_logs.sh 2026-12-01 -> logs of a given day
+# Every downloaded remote file is recorded in <ingest folder>/.fetched_<account>,
+# so a file is never downloaded (and indexed) twice: the first run fetches the
+# whole history, later runs only new files. Files still being written (changed
+# within the last 60 minutes, e.g. today's log) are skipped until the next run.
 #
-# Exit code 0 = OK, 1 = download failed (check with cron mail / syslog)
+# Usage: ./fetch_webhost_logs.sh             all accounts
+#        ./fetch_webhost_logs.sh <account>   one account
+#
+# Exit code 0 = all OK, 1 = at least one account / file failed (each failure is
+# reported to ELK port 5142 -> alert "Stack message received").
 # ---------------------------------------------------------------
-set -euo pipefail
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONF="${WEBHOSTS_CONF:-$SCRIPT_DIR/webhosts.conf}"
+TARGET_DIR="${TARGET_DIR:-$SCRIPT_DIR/../elk/data/ingest/filebeat}"   # Filebeat ingest folder
+KEEP_DAYS=14            # delete local copies after n days (already indexed; the .fetched list stays)
+MIN_AGE_MIN=60          # only fetch remote files unchanged for n minutes
 
-# --- Configuration - adjust per client --------------------------
-SSH_USER="ssh-w0123456"                       # SSH user at the web host
-SSH_HOST="w0123456.kasserver.com"             # web host
-SSH_KEY="$HOME/.ssh/id_ed25519_webhost"       # private key (already authorised at the host)
-REMOTE_DIR="logs"                             # log directory on the web host (relative to home)
-# Remote file name for a day; DAY is replaced (format see DATE_FMT).
-# Examples: "access_log_DAY.gz", "access.log.DAY", "example.com-DAY.log.gz"
-REMOTE_PATTERN="access_log_DAY.gz"
-DATE_FMT="%Y-%m-%d"                           # date format used in the remote file name
-SITE="pentest-experts.com"                    # label used in the local file name
-TARGET_DIR="$HOME/Cybersecurity_Stack/elk/data/ingest/filebeat"   # Filebeat ingest folder
-KEEP_DAYS=14                                  # delete downloaded files after n days
-# ----------------------------------------------------------------
-
-DAY_ISO="${1:-$(date -d yesterday +%F)}"
-DAY="$(date -d "$DAY_ISO" +"$DATE_FMT")"
-REMOTE_FILE="${REMOTE_PATTERN//DAY/$DAY}"
-LOCAL_FILE="$TARGET_DIR/webhost_${SITE}_${DAY_ISO}.log"   # Filebeat reads *.log only
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-
+ONLY="${1:-}"
+source "$SCRIPT_DIR/stack_event.sh"
 log() { logger -t fetch_webhost_logs "$*"; echo "$*"; }
-# Report errors to ELK (stack messages, port 5142)
-source "$(dirname "$0")/stack_event.sh"
+fail() { log "ERROR: $*"; stack_event err fetch_webhost_logs "$*"; failed=1; }
 
+[[ -r "$CONF" ]] || { log "ERROR: $CONF missing - copy webhosts.conf.sample"; stack_event err fetch_webhost_logs "$CONF missing"; exit 1; }
 mkdir -p "$TARGET_DIR"
-if [[ -e "$LOCAL_FILE" ]]; then
-  log "$LOCAL_FILE already exists - skipping (delete it to download again)"
-  exit 0
-fi
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+failed=0
 
-# BatchMode: never prompt for a password - fail instead (cron has no terminal)
-if ! scp -q -o BatchMode=yes -o ConnectTimeout=30 -i "$SSH_KEY" \
-     "${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/${REMOTE_FILE}" "$TMP/"; then
-  log "ERROR: download of ${REMOTE_DIR}/${REMOTE_FILE} from ${SSH_HOST} failed"
-  stack_event err fetch_webhost_logs "download of ${REMOTE_FILE} from ${SSH_HOST} failed"
-  exit 1
-fi
+# local_name <account> <remote file name>
+#   access_log_1001-prompts_com_2026-10-03.gz -> webhost_<account>__1001-prompts.com__2026-10-03.log
+#   (domain + date go into the file name; the ingest pipeline sets url.domain from it)
+local_name() {
+  local acc="$1" f="${2%.gz}" date dom
+  f="${f%.bz2}"
+  date="$(grep -oE '[0-9]{4}-?[0-9]{2}-?[0-9]{2}' <<<"$f" | tail -1)"
+  dom="${f%"$date"*}"; dom="${dom#access_log}"; dom="${dom#access.log}"
+  dom="$(sed -E 's/^[_.-]+//; s/[_.-]+$//; s/_/./g' <<<"$dom")"
+  echo "webhost_${acc}__${dom:-default}__${date:-undated}.log"
+}
 
-# Unpack if compressed, write to a temp name first and rename at the end,
-# so Filebeat never reads a half-written file
-f="$TMP/$(basename "$REMOTE_FILE")"
-case "$f" in
-  *.gz)  gunzip -c "$f" > "$LOCAL_FILE.part" ;;
-  *.bz2) bunzip2 -c "$f" > "$LOCAL_FILE.part" ;;
-  *)     cp "$f" "$LOCAL_FILE.part" ;;
-esac
-mv "$LOCAL_FILE.part" "$LOCAL_FILE"
-log "OK: ${REMOTE_FILE} -> ${LOCAL_FILE} ($(wc -l < "$LOCAL_FILE") lines)"
+# fetch_account <account> <ssh_user> <ssh_host> <remote_dir> <file_glob>
+fetch_account() {
+  local acc="$1" user="$2" host="$3" dir="$4" glob="$5"
+  local state="$TARGET_DIR/.fetched_$acc" list new=0 f lf
+  touch "$state"
+  # one SSH connection for the listing and all downloads (multiplexing)
+  local ssh_opts=(-o BatchMode=yes -o ConnectTimeout=30
+                  -o ControlMaster=auto -o "ControlPath=$TMP/cm-$acc" -o ControlPersist=60)
+  if ! list="$(ssh "${ssh_opts[@]}" "${user}@${host}" \
+        "find '$dir' -maxdepth 1 -type f -name '$glob' -mmin +$MIN_AGE_MIN -printf '%f\n'")"; then
+    fail "$acc: cannot list ${dir}/${glob} on ${host} (check remote_dir - absolute path recommended, e.g. /www/htdocs/<account>/logs)"; return
+  fi
+  while read -r f; do
+    [[ -z "$f" ]] && continue
+    grep -qxF "$f" "$state" && continue                       # already fetched earlier
+    lf="$TARGET_DIR/$(local_name "$acc" "$f")"
+    if ! scp -q "${ssh_opts[@]}" "${user}@${host}:${dir}/${f}" "$TMP/$f"; then
+      fail "$acc: download of $f from $host failed"; continue
+    fi
+    # unpack under a temp name, rename at the end (Filebeat never reads half-written files)
+    case "$f" in
+      *.gz)  gunzip -c "$TMP/$f"  > "$lf.part" ;;
+      *.bz2) bunzip2 -c "$TMP/$f" > "$lf.part" ;;
+      *)     cp "$TMP/$f" "$lf.part" ;;
+    esac || { fail "$acc: cannot unpack $f"; rm -f "$lf.part" "$TMP/$f"; continue; }
+    mv "$lf.part" "$lf"; rm -f "$TMP/$f"
+    echo "$f" >> "$state"
+    new=$((new + 1))
+  done < <(sort <<<"$list")
+  ssh "${ssh_opts[@]}" -O exit "${user}@${host}" 2>/dev/null
+  log "OK: $acc: $new new file(s), $(wc -l < "$state") fetched in total"
+}
 
-# Housekeeping: already indexed files are no longer needed
-find "$TARGET_DIR" -name "webhost_${SITE}_*.log" -mtime +"$KEEP_DAYS" -delete
+declare -A seen
+while read -r acc user host dir glob; do
+  [[ -z "$acc" || "$acc" == \#* ]] && continue
+  if [[ -n "${seen[$acc]:-}" ]]; then
+    fail "account label '$acc' is used twice in $CONF - every line needs its own label"; continue
+  fi
+  seen[$acc]=1
+  [[ -n "$ONLY" && "$acc" != "$ONLY" ]] && continue
+  if [[ -z "$glob" ]]; then
+    fail "incomplete line for '$acc' in $CONF (5 columns needed)"; continue
+  fi
+  fetch_account "$acc" "$user" "$host" "$dir" "$glob" </dev/null
+done < "$CONF"
+
+# Housekeeping: indexed files are no longer needed (the .fetched list prevents re-download)
+find "$TARGET_DIR" -name 'webhost_*.log' -mtime +"$KEEP_DAYS" -delete
+exit $failed

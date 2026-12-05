@@ -6,25 +6,35 @@ Templates to copy and adapt per client. They are not run automatically.
 |---|---|
 | [`crontab.sample`](crontab.sample) | Cron file for `/etc/cron.d/` on Debian 13: daily log download, snapshot check, Docker cleanup |
 | [`heartbeat.sh`](heartbeat.sh) | Hourly check of all services; sends a sign of life with a short status report to the SOC |
-| [`fetch_webhost_logs.sh`](fetch_webhost_logs.sh) | Downloads yesterday's web server log from a web host via `scp` into the Filebeat ingest folder (`elk/data/ingest/filebeat/`), so it is indexed into Elasticsearch |
+| [`fetch_webhost_logs.sh`](fetch_webhost_logs.sh) + [`webhosts.conf.sample`](webhosts.conf.sample) | Downloads all new web server access logs from **one or more** web hosting accounts (each with any number of domains)## fetch_webhost_logs.sh
 
-## fetch_webhost_logs.sh
+Downloads **all new** access log files of every configured hosting account (an account may host several domains, e.g. All-Inkl: `logs/access_log_<domain>_<date>.gz`), unpacks them into the Filebeat ingest folder, and Filebeat indexes them as Apache / Nginx logs (`logs-apache.access-default`). The domain and the account are taken from the file name → fields `url.domain` and `labels.webhost_account` in Kibana.
 
-1. Adjust the configuration block at the top (SSH user, host, key, remote log directory and file name pattern).
-2. Test the SSH key once interactively, so the host key ends up in `~/.ssh/known_hosts`:
+1. Copy the account list and add one line per **hosting account** (label, SSH user, host, remote log directory, file glob):
    ```bash
-   ssh -i ~/.ssh/id_ed25519_webhost ssh-w0123456@w0123456.kasserver.com ls logs
+   cp webhosts.conf.sample webhosts.conf     # git-ignored, client-specific
    ```
-3. Run the script manually and check the result:
+2. Per account: add the **public** key of the user running the script (`~/.ssh/id_ed25519.pub`; create it once with `ssh-keygen -t ed25519` if missing) to the web host (All-Inkl: KAS → SSH-Zugang → public key, or `ssh-copy-id`). SSH offers the default key automatically. Test once interactively, so the host key ends up in `~/.ssh/known_hosts`, and check the file names:
    ```bash
-   ./fetch_webhost_logs.sh            # yesterday
-   ./fetch_webhost_logs.sh 2026-12-01 # a specific day
+   ssh ssh-w0123456@w0123456.kasserver.com 'ls logs/access_log_*'
    ```
-4. Add it to cron (see `crontab.sample`).
+3. Run the script manually:
+   ```bash
+   ./fetch_webhost_logs.sh             # all accounts
+   ./fetch_webhost_logs.sh kas-main    # one account
+   ```
+4. Add it to cron (see `crontab.sample`, daily).
+5. Check in Kibana: data view **Web server** (`logs-apache.access-*`), field `url.domain` lists all websites.
 
-The local file is named `webhost_<site>_<YYYY-MM-DD>.log`, is written under a temporary name first, and only then renamed – Filebeat never reads a half-written file. Already downloaded days are skipped; files older than `KEEP_DAYS` are deleted.
+**No double indexing:** every downloaded remote file name is recorded in `elk/data/ingest/filebeat/.fetched_<account>`. The **first run downloads the whole history** on the web host, every later run only files that are not in the list. Files changed within the last 60 minutes (today's log that is still written) are skipped until the next run. To re-import an account from scratch, delete its `.fetched_<account>` file (and the indexed data in Kibana first, otherwise it is indexed twice).
 
-Use a dedicated SSH key for the web host, without other access. If the host supports it, restrict the key on the server side (`~/.ssh/authorized_keys`: `restrict,from="<stack host IP>"`).
+**First run:** the web attack rules check *newly indexed* lines, so the history of all websites is checked once – expect a burst of "Web attack attempts" alerts (internet background noise of past weeks); close them after a look.
+
+Local copies are written under a temporary name and renamed at the end (Filebeat never reads half-written files) and deleted after `KEEP_DAYS`. A failing account or file does not stop the others; every failure is reported to ELK (port 5142 → high alert) and the script exits with code 1. The remote side needs `find` (standard on Linux web hosts).
+
+If the host supports it, restrict the key on the server side (`~/.ssh/authorized_keys`: `restrict,from="<stack host IP>"`).
+
+s`: `restrict,from="<stack host IP>"`).
 
 ## heartbeat.sh – sign of life to the SOC
 

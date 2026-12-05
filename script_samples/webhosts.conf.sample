@@ -1,0 +1,14 @@
+# Web hosting accounts for fetch_webhost_logs.sh - copy to webhosts.conf (git-ignored).
+# One ACCOUNT per line (an account may host several domains), columns separated by spaces:
+#
+# account        ssh_user       ssh_host                  remote_dir  file_glob
+#
+# account:    short UNIQUE label, used in local file names and the state file .fetched_<account>
+# remote_dir: absolute path recommended (All-Inkl: /www/htdocs/<account-id>/logs)
+# file_glob: all log files of all domains, e.g. access_log_* (All-Inkl / kasserver:
+#            access_log_<domain_with_underscores>_<YYYY-MM-DD>.gz)
+# SSH login: default key of the user running the script (~/.ssh/id_ed25519) - add the
+# PUBLIC key (~/.ssh/id_ed25519.pub) to the account at the web host.
+
+kas-main         ssh-w0123456   w0123456.kasserver.com    /www/htdocs/w0123456/logs  access_log_*
+# other-account  web123         ssh.webhost.example       logs/http   access.log.*.gz

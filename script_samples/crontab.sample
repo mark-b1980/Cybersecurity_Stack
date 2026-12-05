@@ -21,7 +21,7 @@ STACK=/home/pk/Cybersecurity_Stack
 
 # m  h  dom mon dow  user  command
 
-# Download yesterday's web host logs into the Filebeat ingest folder (02:15 daily)
+# Download all new web host logs (all accounts / domains in webhosts.conf) into the Filebeat ingest folder (02:15 daily)
 15 2  *   *   *    pk    $STACK/script_samples/fetch_webhost_logs.sh >/dev/null
 
 # Check that the nightly Elasticsearch snapshot (00:30 UTC) succeeded (07:00 daily).
@@ -30,6 +30,10 @@ STACK=/home/pk/Cybersecurity_Stack
 
 # Check that SSH login requires key + TOTP; alert via ELK if not (08:00 daily, root for sshd -T)
 0  8  *   *   *    root  $STACK/host_hardening/check_ssh_mfa.sh >/dev/null
+
+# Re-apply detection rules monthly (1st, 03:30): work hours follow summer / winter time,
+# prebuilt rule updates are installed
+30 3  1   *   *    pk    $STACK/elk/detection_rules.sh >/dev/null
 
 # Hourly sign of life to the SOC (minute 5 of every hour)
 5  *  *   *   *    pk    $STACK/script_samples/heartbeat.sh >/dev/null 2>&1
