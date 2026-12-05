@@ -3,8 +3,9 @@ CLAUDE.md
 # Data- and config-folders
 **/data/*
 
-# ENV-file storing the passwords and other data
+# ENV-file storing the passwords and other data (incl. backups like .env.bak-*)
 **/.env
+**/.env.*
 
 # Certs
 **/*.ca
@@ -16,3 +17,6 @@ stack_venv/*
 
 # unwanted stuff
 000_schrott/*
+
+# Internal working list
+TODO.md

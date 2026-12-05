@@ -1,0 +1,40 @@
+# ------------------------------------------------------------------
+# Sample cron file for the stack host (Debian 13)
+#
+# Install as system cron file (note the USER column):
+#   sudo cp crontab.sample /etc/cron.d/cybersecurity-stack
+#   sudo chown root:root /etc/cron.d/cybersecurity-stack
+#   sudo chmod 644 /etc/cron.d/cybersecurity-stack
+# The file name in /etc/cron.d must not contain dots.
+#
+# Debian 13 minimal installs may not include cron:  sudo apt install cron
+# Times are in the host's time zone (check with: timedatectl).
+# Replace "pk" and the path with the uid 1000 user and the repo location.
+# ------------------------------------------------------------------
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Output of failing jobs is mailed here (needs a working MTA, otherwise it goes to syslog)
+MAILTO=root
+
+STACK=/home/pk/Cybersecurity_Stack
+
+# m  h  dom mon dow  user  command
+
+# Download yesterday's web host logs into the Filebeat ingest folder (02:15 daily)
+15 2  *   *   *    pk    $STACK/script_samples/fetch_webhost_logs.sh >/dev/null
+
+# Check that the nightly Elasticsearch snapshot (00:30 UTC) succeeded (07:00 daily).
+# Exit code != 0 -> message in syslog; cron mails the error output.
+0  7  *   *   *    pk    $STACK/elk/snapshot_status.sh >/dev/null || logger -p user.err -t elk-backup "Elasticsearch snapshot check FAILED"
+
+# Check that SSH login requires key + TOTP; alert via ELK if not (08:00 daily, root for sshd -T)
+0  8  *   *   *    root  $STACK/host_hardening/check_ssh_mfa.sh >/dev/null
+
+# Hourly sign of life to the SOC (minute 5 of every hour)
+5  *  *   *   *    pk    $STACK/script_samples/heartbeat.sh >/dev/null 2>&1
+
+# Weekly cleanup of unused Docker images (Sunday 05:00)
+0  5  *   *   0    root  docker image prune -af --filter "until=168h" >/dev/null
+
+# Note: cron jobs need an empty line or a newline at the end of the file.
