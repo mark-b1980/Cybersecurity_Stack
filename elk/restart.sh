@@ -52,4 +52,5 @@ docker compose ps
 
 # Kibana configuration as code (idempotent): agent policies + integrations, detection rules
 ./kibana_setup.sh
+./agent_enrollment.sh   # enrollment scripts for new hosts -> data/enrollment/ (new CA / tokens after a reinstall)
 ./detection_rules.sh

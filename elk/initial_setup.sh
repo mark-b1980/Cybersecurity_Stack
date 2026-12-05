@@ -43,39 +43,26 @@ if [[ -t 0 ]]; then
   [[ -n "$OTX_API_KEY" ]]      || read -r -p "  AlienVault OTX API key (https://otx.alienvault.com -> Settings): " OTX_API_KEY
 fi
 
-# Settings for the hunt scripts in ../scripts (git-ignored ../scripts/custom_vars.conf).
-# Guest networks are ignored by the new-devices hunt (phones with random MACs = noise).
-HUNT_CONF="$SCRIPT_DIR/../scripts/custom_vars.conf"
-mkdir -p "$SCRIPT_DIR/../scripts"
-[[ -f "$HUNT_CONF" ]] || cat > "$HUNT_CONF" <<'EOF'
-# Site-specific settings for the hunt scripts in this folder (created by elk/initial_setup.sh,
-# git-ignored). Values: space-separated.
-
-# Guest / visitor networks (CIDR) - ignored by hunt-new-devices.py and hunt-new-admin-conn.py
-GUEST_NETWORKS=
-
-# Hosts that legitimately administer others (admin PC, RMM / backup / management server) -
-# ignored as source by hunt-new-admin-conn.py. IPs, space-separated.
-ADMIN_SOURCES=
-EOF
-if [[ -t 0 ]]; then
-  current="$(grep -s '^GUEST_NETWORKS=' "$HUNT_CONF" | cut -d= -f2-)"
-  echo "Guest / visitor networks to ignore in the new-devices hunt."
-  echo "  Network address with prefix, several separated by spaces (e.g. 192.168.50.0/24)."
-  echo "  The Wi-Fi name (SSID) is not visible in the logs - use the subnet of the guest Wi-Fi."
-  read -r -p "  Guest networks [${current:-none}]: " answer
-  answer="${answer:-$current}"
-  for net in $answer; do
-    python3 -c "import ipaddress,sys; ipaddress.ip_network(sys.argv[1], strict=False)" "$net" 2>/dev/null \
-      || { echo "  WARNING: '$net' is not a valid network - ignored"; answer="${answer//$net/}"; }
-  done
-  sed -i "s|^GUEST_NETWORKS=.*|GUEST_NETWORKS=$(echo $answer)|" "$HUNT_CONF"
-fi
-
-# Site-specific values for the own detection rules (git-ignored detection_rules/custom_vars.conf,
-# created from the template custom_vars.conf.sample). Asked once - keep it on reinstalls.
+# Site settings for detection rules AND hunt scripts: one git-ignored file
+# detection_rules/custom_vars.conf (template custom_vars.conf.sample). Existing values are
+# kept on reinstalls - the questions show them as default (Enter = keep).
 RULE_CONF="$SCRIPT_DIR/detection_rules/custom_vars.conf"
 [[ -f "$RULE_CONF" ]] || cp "$SCRIPT_DIR/detection_rules/custom_vars.conf.sample" "$RULE_CONF"
+# settings added to the template later: append the missing keys (value from the template)
+while IFS= read -r line; do
+  key="${line%%=*}"
+  grep -q "^${key}=" "$RULE_CONF" || echo "$line" >> "$RULE_CONF"
+done < <(grep -E '^[A-Z_]+=' "$SCRIPT_DIR/detection_rules/custom_vars.conf.sample")
+# one-time migration of the former second file ../scripts/custom_vars.conf
+OLD_HUNT_CONF="$SCRIPT_DIR/../scripts/custom_vars.conf"
+if [[ -f "$OLD_HUNT_CONF" ]]; then
+  for key in GUEST_NETWORKS ADMIN_SOURCES; do
+    val="$(grep -s "^${key}=" "$OLD_HUNT_CONF" | cut -d= -f2-)"
+    [[ -n "$val" ]] && sed -i "s|^${key}=.*|${key}=${val}|" "$RULE_CONF"
+  done
+  rm -f "$OLD_HUNT_CONF"
+  echo "Moved GUEST_NETWORKS / ADMIN_SOURCES from scripts/custom_vars.conf to detection_rules/custom_vars.conf"
+fi
 if [[ -t 0 ]]; then
   ask_ips() {  # ask_ips <KEY> <question> <default>
     local cur ans
@@ -86,15 +73,19 @@ if [[ -t 0 ]]; then
       python3 -c "import ipaddress,sys; ipaddress.ip_network(sys.argv[1], strict=False)" "$x" 2>/dev/null \
         || { echo "  WARNING: '$x' is not a valid IP - ignored"; ans="${ans//$x/}"; }
     done
-    sed -i "s|^$1=.*|$1=$(echo $ans)|" "$RULE_CONF"
+    local comment; comment="$(grep -s "^$1=" "$RULE_CONF" | grep -o '#.*' || true)"   # keep a trailing comment
+    sed -i "s|^$1=.*|$1=$(echo $ans)${comment:+   $comment}|" "$RULE_CONF"
   }
   GW="$(ip route show default | awk '{print $3; exit}')"
-  echo "Detection rule settings (detection_rules/custom_vars.conf):"
+  echo "Site settings (detection_rules/custom_vars.conf - Enter keeps the value in brackets):"
   echo "  DNS servers clients may use: the pfSense IP in EVERY network / VLAN + AD domain controllers."
   echo "  All other DNS servers raise the alert 'DNS bypassing the pfSense resolver'."
   ask_ips DNS_SERVERS "DNS servers (space-separated)" "$GW"
   echo "  Hosts allowed to scan / reach odd ports (pentest workstation). This host is added automatically."
   ask_ips EXCLUDED_HOSTS "Allowed scanners (space-separated, Enter = none)" ""
+  echo "  Guest / visitor networks (CIDR, e.g. 192.168.50.0/24) - ignored by the device and admin-connection hunts."
+  echo "  The Wi-Fi name (SSID) is not in the logs - use the subnet of the guest Wi-Fi."
+  ask_ips GUEST_NETWORKS "Guest networks (space-separated, Enter = none)" ""
 fi
 
 pw() { head -c 512 /dev/urandom | tr -dc A-Za-z0-9 | head -c "$1"; }

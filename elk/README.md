@@ -26,7 +26,7 @@ Work through these steps in order. Everything that can be automated runs in the 
 | 5 | pfSense sends logs, NetFlow | [2.3](#23-pfsense--step-by-step) a–g |
 | 6 | Access points / switches send logs | [2.5](#25-access-points-and-switches-port-5143--514) (Omada or Cisco) |
 | 7 | Stack scripts report errors | [2.4](#24-stack-messages-port-5142), cron file from `script_samples/crontab.sample` |
-| 8 | Enroll Windows / Linux / macOS hosts | [6](#6-endpoint-enrollment-elastic-agent) – `./agent_enrollment.sh` prints the commands |
+| 8 | Enroll Windows / Linux / macOS hosts | [6](#6-endpoint-enrollment-elastic-agent) – scripts in `elk/data/enrollment/` (`enroll-windows.ps1`, `enroll-linux.sh`, `enroll-macos.sh`) |
 | 9 | Check data arrives | [2.1](#21-overview) "Test whether data arrives", Kibana Discover with the data views |
 | 10 | Client-specific rule tuning (after 1–2 weeks) | [7](#7-detection-rules) – `detection_rules/disabled_rules.conf`, exceptions |
 | 10b | Threat intel keys, web hosts | abuse.ch / OTX keys (asked by `initial_setup.sh`, else `.env` – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) · `script_samples/webhosts.conf` ([2.1](#21-overview)) · `detection_rules/custom_vars.conf` (DNS servers, scanners, work hours – [7](#7-detection-rules)) |
@@ -229,7 +229,7 @@ source "$STACK/script_samples/stack_event.sh"; stack_event err mybackup "somethi
 
 **Alerting (automatic):** **every** message on this port creates a **high** alert "SOC - Stack message received" (custom rule `pentest-experts-com-stack-message` in `detection_rules/custom/pentest-experts-com.ndjson`, imported by `detection_rules.sh`). So only send problems here – never routine "OK" messages, and never forward a host's whole syslog to 5142 (e.g. an old rsyslog `*.* @<ELK_IP>:5142` line in `/etc/rsyslog.d/`).
 
-Already reporting to this port: `script_samples/heartbeat.sh` (failed checks), `script_samples/fetch_webhost_logs.sh` (failed downloads), `host_hardening/check_ssh_mfa.sh` (SSH MFA not active).
+Already reporting to this port: `script_samples/heartbeat.sh` (failed checks), `script_samples/fetch_webhost_logs.sh` (failed downloads), `scripts/check_ssh_mfa.sh` (SSH MFA not active), the hunts `scripts/hunt-*.py` (findings).
 
 ### 2.5 Access points and switches (port 5143 / 514)
 
@@ -306,7 +306,51 @@ Verify with `show logging` (the host must show as active, message counters incre
 
 *Menu names can differ slightly between firmware versions – look for "System Log" / "Remote Log Servers" on the switch and "Logging" / "Syslog" on the AP.*
 
-### 2.6 Planned sources
+### 2.6 Adding a log source
+
+Every new source must end up in its **own data stream** `logs-<dataset>-default` (own retention, own data view, rules can target it) and be documented in [2.1](#21-overview). Three ways, from the simplest:
+
+**A) Log files (one-off or regularly copied)**
+
+1. Add a Filebeat input in `elk/filebeat.yml` (before the generic `default-filestream` input) – example for an application log:
+   ```yaml
+     - type: filestream
+       id: erp-app
+       paths:
+         - ingest_data/erp_*.log
+       index: "logs-erp.app-default"        # own data stream: logs-<dataset>-default
+   ```
+   and exclude the pattern in the generic input: `prospector.scanner.exclude_files: ['webhost_.*\.log$', 'erp_.*\.log$']`.
+2. `docker compose restart filebeat01`, then copy the files to `elk/data/ingest/filebeat/` (name `erp_<anything>.log`; write under another name and rename when complete, see `script_samples/fetch_webhost_logs.sh`). Regularly fetched files: script in `scripts/` (runs daily at 03:00).
+3. Known format (Apache / Nginx, IIS, …): install the matching Kibana integration in `kibana_setup.sh` and use its data stream name as `index` (e.g. `logs-apache.access-default`) – its ingest pipeline parses the lines. Otherwise the line is stored unparsed in `message` (searchable).
+4. Data view: add an `ensure_data_view` line in `kibana_setup.sh`, then `./kibana_setup.sh`.
+
+Files dropped into `elk/data/ingest/logstash/` without any configuration go to `logs-ingest.file-default` (quick one-off imports).
+
+**B) Additional syslog port (devices that only speak syslog)**
+
+Example: a NAS on port `5144/udp`.
+
+1. `elk/logstash.conf` – input, generic syslog parsing, routing:
+   ```
+   input  { udp { host => "0.0.0.0" port => 5144 type => "nas" } }
+   # filter: add "nas" to the generic syslog parsing:
+   if [type] in ["stack", "network", "nas"] { ... }
+   # routing to data streams:
+   } else if [type] == "nas" {
+       mutate { add_field => { "[data_stream][dataset]" => "nas.syslog" } }
+   ```
+   and the port list in the header comment.
+2. `elk/docker-compose.yml`, service `logstash01`, `ports:` → `- "5144:5144/udp" # Syslog from NAS`.
+3. Firewall: `setup_on_debian_13.sh` → `ufw allow 5144/udp # Syslog from NAS`, and on the running host `sudo ufw allow 5144/udp`.
+4. `./restart.sh`, test: `logger -n <ELK_IP> -P 5144 -d "test nas"` → Discover `logs-nas.syslog-*`.
+5. Data view in `kibana_setup.sh`, row in [2.1](#21-overview), rules if needed ([7](#7-detection-rules)).
+
+Prefer an existing port when the device class fits (switches / APs → 5143, scripts → 5142) – a new port is only worth it for a source that needs its own retention, parsing or rules.
+
+**C) Hosts with an Elastic Agent** – add the matching Kibana integration to the agent policy in `kibana_setup.sh` (`ensure_policy … <package>`), e.g. `iis`, `microsoft_sqlserver`, `nginx`; then `./kibana_setup.sh`. The agents pick up the new policy within a minute.
+
+### 2.7 Planned sources
 
 Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, TrueNAS, UrBackup server, Microsoft 365 audit logs.
 
@@ -398,17 +442,20 @@ Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the 
 
    If the old agent has tamper protection, `uninstall` needs the uninstall token from the old Kibana (`Fleet` -> `Uninstall tokens`): `… uninstall --uninstall-token <token>`.
    Also check for old standalone Beats (Winlogbeat / Filebeat services) shipping elsewhere and remove them.
-2. **Get the install commands** on the stack host:
-   ```sh
-   ./agent_enrollment.sh            # all operating systems
-   ./agent_enrollment.sh windows    # or: linux | macos
-   ```
-   The output contains the enrollment token (treat it as a secret) and the stack CA certificate embedded in the commands – nothing has to be copied to the host separately.
-3. **Run the commands** on the host: Windows in an **administrator PowerShell**, Linux / macOS in a terminal with `sudo`. ARM Linux: replace `x86_64` with `arm64`; Intel Macs: replace `aarch64` with `x86_64`.
+2. **Take the enrollment script** for the operating system from the stack host. `restart.sh` (and therefore every installation / reinstallation) writes them to `elk/data/enrollment/` – always with the current CA and enrollment tokens:
+
+   | Script | Host | Run |
+   |---|---|---|
+   | `enroll-windows.ps1` | Windows x64 | PowerShell **as administrator**: `powershell -ExecutionPolicy Bypass -File enroll-windows.ps1` |
+   | `enroll-linux.sh` | Linux (x86_64 / ARM detected) | `sudo bash enroll-linux.sh` |
+   | `enroll-macos.sh` | macOS (Apple Silicon / Intel detected) | `sudo bash enroll-macos.sh` |
+
+   Copy the file to the host, e.g. `scp pk@<ELK_IP>:Cybersecurity_Stack/elk/data/enrollment/enroll-linux.sh .` (Windows: `scp` in PowerShell, or a USB stick / admin share). The scripts contain the enrollment token and the stack CA – treat them as secrets and delete the copy on the host afterwards. Re-create them manually with `./agent_enrollment.sh`; print one to the terminal with `./agent_enrollment.sh windows` (or `linux`, `macos`).
+3. **Run the script** on the host. It stops if an agent is already installed (step 1), writes the CA, downloads the agent, enrolls it and prints `elastic-agent status`.
 4. **macOS only:** grant the agent **Full Disk Access** (System Settings -> Privacy & Security -> Full Disk Access -> add `/Library/Elastic/Agent/elastic-agent`), otherwise many logs cannot be read. With MDM, deploy a PPPC profile instead.
 5. **Check:** Kibana -> `Management` -> `Fleet` -> `Agents` – the host shows `Healthy` within a minute. Data: Discover with the data views `Windows endpoints` or `Linux / macOS endpoints`.
 
-**Many Windows hosts:** run the PowerShell block via GPO startup script, Intune (platform script) or the RMM tool; the enrollment token stays valid until it is revoked in `Fleet` -> `Enrollment tokens`.
+**Many Windows hosts:** deploy `enroll-windows.ps1` via GPO startup script, Intune (platform script) or the RMM tool; the enrollment token stays valid until it is revoked in `Fleet` -> `Enrollment tokens`.
 
 **Remove a host:** Kibana `Fleet` -> `Agents` -> host -> `Unenroll`, then `uninstall` on the host (step 1).
 
@@ -478,7 +525,7 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 
 Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enrolled agents ([6](#6-endpoint-enrollment-elastic-agent)); SMART warnings on Linux need `smartmontools` (`smartd`) on the host. The stack host itself is covered by `script_samples/heartbeat.sh` (disk) until it is enrolled.
 
-**Per site – `detection_rules/custom_vars.conf`** (git-ignored; created from `custom_vars.conf.sample` by `initial_setup.sh`, which asks for `DNS_SERVERS` and `EXCLUDED_HOSTS`):
+**Per site – `detection_rules/custom_vars.conf`** (git-ignored; created from `custom_vars.conf.sample` by `initial_setup.sh`, which asks for `DNS_SERVERS`, `EXCLUDED_HOSTS` and `GUEST_NETWORKS` and keeps existing values on reinstalls). The same file holds the settings of the hunt scripts:
 
 | Value | Meaning |
 |---|---|
@@ -490,6 +537,8 @@ Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enr
 | `BEACON_EXCLUDED_DESTINATIONS` | checked keep-alive services (external IPs) |
 | `MONITORED_SERVERS` | extra host names treated as servers by "server stopped reporting" (e.g. a Windows 11 PC running the ERP database) |
 | `DISK_EXCLUDED_MOUNTS` | mount points / drive letters excluded from the disk-full rules |
+| `GUEST_NETWORKS` | guest / visitor networks (CIDR) – ignored by the device and admin-connection hunts |
+| `ADMIN_SOURCES` | admin PC, RMM / backup server – ignored as source by the admin-connection hunt |
 
 Rules use them as `{{NAME}}` (rendered by `detection_rules/render_custom.py`). After a change: `./detection_rules.sh`.
 
@@ -549,7 +598,7 @@ The first run only stores the baseline. Platforms that host user content (Google
 | **known device on a new interface / network** (e.g. a client in the server VLAN) | DHCP log (ISC dhcpd only – Kea does not log the interface) |
 | **new active IP without DHCP lease** – manually configured device, rogue device | NetFlow |
 
-- **Guest networks** are ignored: `initial_setup.sh` asks for them (subnet of the guest Wi-Fi – the SSID is not in the logs) and writes `GUEST_NETWORKS` to the git-ignored `scripts/custom_vars.conf`. Change it there any time.
+- **Guest networks** are ignored: `initial_setup.sh` asks for them (subnet of the guest Wi-Fi – the SSID is not in the logs) and writes `GUEST_NETWORKS` to `elk/detection_rules/custom_vars.conf` (the one site settings file). Change it there any time.
 - **DHCP logs:** pfSense `Status` -> `System Logs` -> `Settings` -> Remote Syslog Contents must include **DHCP events** (part of `Everything`, [2.3](#23-pfsense--step-by-step) a). Without DHCP logs only the NetFlow part works (no MAC / manufacturer).
 - First run learns all devices of the last 7 days (no alerts). Re-learn: delete `state.json`. Manual check: `scripts/hunt-new-devices.py --dry-run`.
 - Response: identify the device (MAC manufacturer, host name, switch port / AP), confirm with the customer contact, block the MAC on the switch / in the pfSense if unknown.
@@ -563,9 +612,9 @@ The first run only stores the baseline. Platforms that host user content (Google
 | NetFlow | connections **between** networks / VLANs (routed via the pfSense) – traffic inside one subnet goes over the switch and is not visible |
 | Windows Security log (agents) | RDP logons (4624, type 10) incl. source IP – also inside one subnet |
 
-**Noise control:** a destination + protocol already used by ≥ 3 different sources is an established service (file server on SMB, terminal server on RDP) – new clients using it are not reported. Ignored: `EXCLUDED_HOSTS` (`detection_rules/custom_vars.conf`: pentest workstation; the stack host = GVM is added automatically) and **`ADMIN_SOURCES`** in `scripts/custom_vars.conf` (admin PC, RMM / backup / management server – enter them per site), guest networks, NetFlow sessions < 2 kB (scans are covered by the rule "Internal port scan"). First run learns 30 days (no alerts) – the first days after a new installation can be noisier, add legitimate admin hosts to `ADMIN_SOURCES`. Manual check: `scripts/hunt-new-admin-conn.py --dry-run`.
+**Noise control:** a destination + protocol already used by ≥ 3 different sources is an established service (file server on SMB, terminal server on RDP) – new clients using it are not reported. Ignored: `EXCLUDED_HOSTS` (`detection_rules/custom_vars.conf`: pentest workstation; the stack host = GVM is added automatically) and **`ADMIN_SOURCES`** in `elk/detection_rules/custom_vars.conf` (admin PC, RMM / backup / management server – enter them per site), guest networks, NetFlow sessions < 2 kB (scans are covered by the rule "Internal port scan"). First run learns 30 days (no alerts) – the first days after a new installation can be noisier, add legitimate admin hosts to `ADMIN_SOURCES`. Manual check: `scripts/hunt-new-admin-conn.py --dry-run`.
 
-**Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-scripts` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helper `stack_event.sh` is skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py`; site settings for the hunts are in the git-ignored `scripts/custom_vars.conf` (created by `initial_setup.sh`).
+**Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-scripts` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helper `stack_event.sh` is skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py`; site settings for the hunts are in `elk/detection_rules/custom_vars.conf`, like those of the rules.
 
 **Alerts** appear in Kibana -> `Security` -> `Alerts`. Forwarding alerts to the SOC is not implemented yet (Basic license has no e-mail / webhook actions) – see `TODO.md`.
 
@@ -580,7 +629,7 @@ The first run only stores the baseline. Platforms that host user content (Google
 | `../scripts/hunt-accessed-before-blocked.py` | Daily retro-hunt: newly blocked IPs / domains accessed in the last 7 days – [7.3](#73-retro-hunt--accessed-before-it-was-blocked) |
 | `../scripts/hunt-new-devices.py` | Daily hunt: new devices (MAC / IP) on the network – [7.4](#74-hunt-new-devices-on-the-network) |
 | `../scripts/hunt-new-admin-conn.py` | Daily hunt: new admin connections between internal hosts – [7.5](#75-hunt-new-admin-connections-lateral-movement) |
-| `agent_enrollment.sh` | Print the Elastic Agent install commands for Windows / Linux / macOS – [6](#6-endpoint-enrollment-elastic-agent) |
+| `agent_enrollment.sh` | Write the enrollment scripts for Windows / Linux / macOS to `data/enrollment/` (run by `restart.sh`); `./agent_enrollment.sh windows` prints one – [6](#6-endpoint-enrollment-elastic-agent) |
 | `hard_reset.sh` | **Start from scratch** (asks for confirmation): stop the stack, delete **all** of `data/` (incl. snapshots) and `.env`, run `initial_setup.sh`, then fetch the web host logs again |
 | `snapshot_status.sh` | List snapshots, check the last one is recent |
 | `restore_snapshot.sh` | Restore Elasticsearch from a snapshot |

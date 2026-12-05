@@ -1,6 +1,8 @@
-# Site-specific values for the own rules in custom/*.ndjson.
+# Site-specific values for the own detection rules (custom/*.ndjson) AND the hunt scripts
+# in ../scripts - the one place for all site settings.
 # TEMPLATE: elk/initial_setup.sh copies it to custom_vars.conf (git-ignored) and asks for
-# DNS_SERVERS and EXCLUDED_HOSTS. Edit custom_vars.conf, not this file.
+# DNS_SERVERS, EXCLUDED_HOSTS and GUEST_NETWORKS. Edit custom_vars.conf, not this file.
+# Rules: apply with ./detection_rules.sh. Hunts: read on their next run.
 # {{NAME}} in a rule is replaced by the value below (space-separated IPs / CIDRs).
 # Re-run ./detection_rules.sh after a change.
 
@@ -34,3 +36,11 @@ BEACON_EXCLUDED_DESTINATIONS=      # e.g. 203.0.113.10   # vendor licence check 
 MONITORED_SERVERS=
 # Mount points / drive letters excluded from the disk-full rules (e.g. a backup disk that is full by design).
 DISK_EXCLUDED_MOUNTS=
+
+# Guest / visitor networks (CIDR) - ignored by hunt-new-devices.py and hunt-new-admin-conn.py.
+# Use the subnet of the guest Wi-Fi (the SSID is not visible in the logs).
+GUEST_NETWORKS=
+
+# Hosts that legitimately administer others (admin PC, RMM / backup / management server) -
+# ignored as source by hunt-new-admin-conn.py.
+ADMIN_SOURCES=

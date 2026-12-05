@@ -3,6 +3,7 @@ CLAUDE.md
 # Active scripts
 scripts/*
 !scripts/hunt-*.py
+!scripts/check_ssh_mfa.sh
 
 # Data- and config-folders
 **/data/*

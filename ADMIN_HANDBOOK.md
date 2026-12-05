@@ -16,11 +16,12 @@ Operations guide for the stack host (Debian 13) at a site: what runs where, what
   - [6.4 Excluding IPs, hosts and other false positives](#64-excluding-ips-hosts-and-other-false-positives)
 - [7. Common procedures](#7-common-procedures)
 - [8. Operational tasks](#8-operational-tasks)
-  - [8.1 Endpoints](#81-endpoints)
+  - [8.1 Endpoints (enrolling hosts)](#81-endpoints-enrolling-hosts)
   - [8.2 Network and pfSense](#82-network-and-pfsense)
   - [8.3 Detection rules and hunts](#83-detection-rules-and-hunts)
-  - [8.4 Web host logs](#84-web-host-logs)
+  - [8.4 Web host logs (websites at a hosting provider)](#84-web-host-logs-websites-at-a-hosting-provider)
   - [8.5 Stack host and ELK](#85-stack-host-and-elk)
+  - [8.6 Adding other log sources](#86-adding-other-log-sources)
 - [9. Troubleshooting](#9-troubleshooting)
 - [10. Security of the stack host](#10-security-of-the-stack-host)
 
@@ -53,12 +54,11 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | What | Where | In git? |
 |---|---|---|
 | ELK passwords, encryption key, threat intel keys | `elk/.env` | no – store in the password manager |
-| Site values for detection rules (DNS servers, allowed scanners, work hours, exclusions) | `elk/detection_rules/custom_vars.conf` (template `.sample`) | no |
+| **All site values** – detection rules and hunts (DNS servers, allowed scanners, guest networks, admin hosts, work hours, exclusions) | `elk/detection_rules/custom_vars.conf` (template `.sample`; kept on reinstalls) | no |
 | Rule tuning (disabled prebuilt rules) | `elk/detection_rules/disabled_rules.conf` | yes |
 | Enabled data sources for prebuilt rules | `elk/detection_rules/enabled_tags.conf` | yes |
 | Own detection rules | `elk/detection_rules/custom/*.ndjson` | yes |
-| Site values for hunts (guest networks, admin hosts) | `scripts/custom_vars.conf` | no |
-| Active site scripts (web log download, …) | `scripts/` – only `hunt-*.py` are in git | partly |
+| Active site scripts (web log download, hunts, MFA check) | `scripts/` – only `hunt-*.py` and `check_ssh_mfa.sh` are in git | partly |
 | Templates (cron, heartbeat, web log download) | `script_samples/` | yes |
 | ELK data | `elk/data/live` (databases – never copy), `elk/data/backup` (snapshots – back up), `elk/data/certs` | no |
 | Hunt state (what was already seen) | `elk/data/hunts/<hunt>/` | no |
@@ -80,9 +80,8 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | every 5 min – 1 h | detection rules (~320 enabled) |
 | hourly ¹ | heartbeat to the SOC (`script_samples/heartbeat.sh`) |
 | 00:30 UTC | Elasticsearch snapshot (`daily-snapshots`) |
-| 03:00 | all scripts in `scripts/`: web log download, `hunt-accessed-before-blocked.py`, `hunt-new-devices.py`, `hunt-new-admin-conn.py` |
+| 03:00 | all scripts in `scripts/`: web log download, `hunt-accessed-before-blocked.py`, `hunt-new-devices.py`, `hunt-new-admin-conn.py`, `check_ssh_mfa.sh` |
 | 07:00 ¹ | snapshot check (`elk/snapshot_status.sh`) |
-| 08:00 ¹ | SSH MFA check (`host_hardening/check_ssh_mfa.sh`) |
 | 1st of month ¹ | `detection_rules.sh` (rule updates, summer / winter time for work hours) |
 
 ¹ needs the cron file from `script_samples/crontab.sample` in `/etc/cron.d/` (adjust user and path).
@@ -99,7 +98,7 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | monthly | Elastic integrations | Kibana → `Integrations` → `Installed` → upgrade available |
 | monthly | backup | `elk/snapshot_status.sh`, UrBackup / TrueNAS reports |
 | quarterly | restore test | [ELK README 4](elk/README.md#4-restore) – restore a snapshot to a test system |
-| quarterly | review site values | `custom_vars.conf` files, `ADMIN_SOURCES`, excluded destinations – still valid? |
+| quarterly | review site values | `custom_vars.conf`, `ADMIN_SOURCES`, excluded destinations – still valid? |
 
 ## 6. Handling alerts
 
@@ -165,11 +164,11 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 | CDN / cloud domain in the DNS tunneling alert | `DNS_TUNNEL_EXCLUDED_DOMAINS` (same file) | rule "Possible DNS tunneling" | everything |
 | drive full by design (backup disk) | `DISK_EXCLUDED_MOUNTS` (same file) | disk-full health rules | everything |
 | PC that must be monitored like a server | `MONITORED_SERVERS` (same file) | "Server stopped reporting" | everything |
-| admin PC / RMM / backup server (admin connection hunt) | `ADMIN_SOURCES` in `scripts/custom_vars.conf` | `hunt-new-admin-conn.py` | everything |
-| guest Wi-Fi / visitor network | `GUEST_NETWORKS` in `scripts/custom_vars.conf` | device and admin-connection hunts | everything |
+| admin PC / RMM / backup server (admin connection hunt) | `ADMIN_SOURCES` (same file) | `hunt-new-admin-conn.py` | everything |
+| guest Wi-Fi / visitor network | `GUEST_NETWORKS` (same file) | device and admin-connection hunts | everything |
 | prebuilt rule useless at this site | exact rule name in `elk/detection_rules/disabled_rules.conf` | rule stays disabled | everything |
 
-**Apply changes:** after editing `elk/detection_rules/custom_vars.conf` or `disabled_rules.conf` run `cd ~/Cybersecurity_Stack/elk && ./detection_rules.sh`. `scripts/custom_vars.conf` is read by the hunts on their next run – nothing to apply. Values are space-separated; a `#` starts a comment.
+**Apply changes:** after editing `elk/detection_rules/custom_vars.conf` or `disabled_rules.conf` run `cd ~/Cybersecurity_Stack/elk && ./detection_rules.sh`. The hunts read the same file on their next run – nothing to apply for them. Values are space-separated; a `#` starts a comment.
 
 **Kibana rule exception (one rule only):**
 
@@ -206,15 +205,33 @@ curl -s -u elastic:$P -H 'elastic-api-version: 2023-10-31' \
 
 ## 8. Operational tasks
 
-### 8.1 Endpoints
+### 8.1 Endpoints (enrolling hosts)
+
+Every installation writes ready-to-run enrollment scripts with the current CA and tokens to `elk/data/enrollment/` (re-created on every `./restart.sh`, so after a reinstall they are automatically up to date):
+
+| Host | Script | Run on the host |
+|---|---|---|
+| Windows x64 | `enroll-windows.ps1` | PowerShell **as administrator**: `powershell -ExecutionPolicy Bypass -File enroll-windows.ps1` |
+| Linux (x86_64 / ARM) | `enroll-linux.sh` | `sudo bash enroll-linux.sh` |
+| macOS (Apple Silicon / Intel) | `enroll-macos.sh` | `sudo bash enroll-macos.sh` |
+
+**Enroll a new host:**
+
+1. Windows: install Sysmon first (`endpoint_security/Sysmon/Windows/install.ps1`) – without it the Sysmon rules have no data.
+2. Copy the script to the host, e.g. `scp pk@<stack-IP>:Cybersecurity_Stack/elk/data/enrollment/enroll-linux.sh .` (Windows: `scp` in PowerShell, USB stick or admin share).
+3. Run it as shown above. It stops if an agent is already installed (uninstall the old one first: `elastic-agent uninstall`; tamper-protected agents need the uninstall token of the old Kibana).
+4. macOS: grant **Full Disk Access** to `/Library/Elastic/Agent/elastic-agent` (System Settings → Privacy & Security).
+5. Delete the script on the host – it contains the enrollment token.
+6. Check: Kibana → `Fleet` → `Agents` → host `Healthy`; data in Discover (`Windows endpoints` / `Linux / macOS endpoints`) after 1–2 minutes.
+
+Details, prerequisites (ports 8220 / 9200, `artifacts.elastic.co`) and mass deployment (GPO, Intune, RMM): [ELK README 6](elk/README.md#6-endpoint-enrollment-elastic-agent).
 
 | Task | How |
 |---|---|
-| enroll a Windows / Linux / macOS host | `./agent_enrollment.sh windows` (or `linux`, `macos`) → paste the output on the host as admin / root ([README 6](elk/README.md#6-endpoint-enrollment-elastic-agent)); check `elastic-agent status` = HEALTHY |
-| host already has an agent of another stack | uninstall it first (`elastic-agent uninstall`, tamper-protected agents need the uninstall token) |
+| re-create the scripts manually | `cd elk && ./agent_enrollment.sh`; print one: `./agent_enrollment.sh windows` |
 | remove / replace a host | Kibana → `Fleet` → `Agents` → agent → `Unenroll`; on the host `elastic-agent uninstall` |
-| Sysmon data missing | Sysmon must be installed on the Windows host – the agent only reads its log |
-| more Windows logs (Defender, AppLocker) | already enabled in the policy "Windows Endpoints" (`kibana_setup.sh`) |
+| enrollment token leaked | Kibana → `Fleet` → `Enrollment tokens` → revoke + create a new one for the policy → `./agent_enrollment.sh` |
+| Sysmon data missing | Sysmon not installed on the host – the agent only reads its log |
 | enable prebuilt rules for a new data source (AD, M365, Elastic Defend, …) | remove the `#` in `elk/detection_rules/enabled_tags.conf` → `./detection_rules.sh` |
 
 ### 8.2 Network and pfSense
@@ -239,13 +256,38 @@ curl -s -u elastic:$P -H 'elastic-api-version: 2023-10-31' \
 | add / remove a daily script | copy it into `scripts/` and make it executable (`chmod +x`) – runs at 03:00; remove it or `chmod -x` to stop |
 | threat intel keys | `ABUSECH_AUTH_KEY` / `OTX_API_KEY` in `elk/.env` → `./kibana_setup.sh && ./detection_rules.sh` ([README 7.2](elk/README.md#72-threat-intelligence-abusech-alienvault-otx)) – check the providers' terms for commercial use |
 
-### 8.4 Web host logs
+### 8.4 Web host logs (websites at a hosting provider)
+
+Access logs of websites hosted externally (e.g. All-Inkl) are downloaded daily at 03:00 and checked by the web attack rules ([ELK README 7.1](elk/README.md#71-web-attack-detection)). One hosting account can contain many domains – all are fetched.
+
+**Set up (once per site):**
+
+1. Copy script and configuration into the active scripts folder:
+   ```bash
+   cd ~/Cybersecurity_Stack
+   cp script_samples/fetch_webhost_logs.sh script_samples/stack_event.sh scripts/
+   cp script_samples/webhosts.conf.sample scripts/webhosts.conf
+   chmod +x scripts/fetch_webhost_logs.sh scripts/stack_event.sh
+   ```
+2. SSH key of the stack user (`pk`): create once if missing (`ssh-keygen -t ed25519`), add `~/.ssh/id_ed25519.pub` to the hosting account (All-Inkl: KAS → SSH access, or `ssh-copy-id`).
+3. Find the log folder and test the login (also stores the host key):
+   ```bash
+   ssh <ssh-user>@<host> 'pwd; ls -d /www/htdocs/*/logs 2>/dev/null; ls <log-folder> | head'
+   ```
+4. Edit `scripts/webhosts.conf` – one line per hosting account (label must be unique, absolute log folder, file pattern):
+   ```
+   kas-1   ssh-w0123456   w0123456.kasserver.com   /www/htdocs/w0123456/logs   access_log_*
+   ```
+5. First run manually: `scripts/fetch_webhost_logs.sh` → `OK: kas-1: <n> new file(s)`. The first run downloads the whole history – expect a burst of "Web attack attempts" alerts from past weeks.
+6. Check: Discover, data view `Web server` – field `url.domain` lists the websites.
+
+From then on it runs daily with all scripts in `scripts/`. Already downloaded files are never fetched again (`elk/data/ingest/filebeat/.fetched_<label>`).
 
 | Task | How |
 |---|---|
-| add a hosting account | new line in `scripts/webhosts.conf` (unique label, absolute log path, e.g. `/www/htdocs/<account>/logs`), public SSH key of the stack user on the web host, test `ssh <user>@<host> 'ls <path>'` once |
-| re-import all logs of an account | delete its indexed data first (otherwise duplicates), then `elk/data/ingest/filebeat/.fetched_<account>` → next run downloads everything |
-| download fails | run `scripts/fetch_webhost_logs.sh <account>` manually – SSH key, host key, path |
+| add another hosting account | new line in `scripts/webhosts.conf` + steps 2–3 |
+| re-import all logs of an account | delete its indexed data first (otherwise duplicates), then the file `.fetched_<label>` |
+| download fails (high alert `fetch_webhost_logs`) | `scripts/fetch_webhost_logs.sh <label>` manually – SSH key, host key, path |
 
 ### 8.5 Stack host and ELK
 
@@ -258,6 +300,17 @@ curl -s -u elastic:$P -H 'elastic-api-version: 2023-10-31' \
 | new phone for TOTP | log in with a scratch code → `sudo ./host_hardening/ssh_mfa.sh enroll` |
 | stack host gets a new IP | certificates and agents use the IP – plan a `hard_reset.sh` and re-enroll the agents |
 
+### 8.6 Adding other log sources
+
+| Source | Way | Guide |
+|---|---|---|
+| log files (application, export, one-off import) | Filebeat input with its own data stream in `elk/filebeat.yml`, files into `elk/data/ingest/filebeat/` | [ELK README 2.6 A](elk/README.md#26-adding-a-log-source) |
+| quick one-off file import | drop the file into `elk/data/ingest/logstash/` → `logs-ingest.file-default` | same |
+| device that only speaks syslog | existing port if the class fits (switch / AP → 5143), otherwise a new port in `logstash.conf`, `docker-compose.yml` and ufw | [ELK README 2.6 B](elk/README.md#26-adding-a-log-source) |
+| server with Elastic Agent (IIS, SQL Server, …) | add the integration to the agent policy in `kibana_setup.sh` | [ELK README 2.6 C](elk/README.md#26-adding-a-log-source) |
+
+After adding a source: data view in `kibana_setup.sh`, row in the source table ([ELK README 2.1](elk/README.md#21-overview)) and this handbook if operators need to know it.
+
 ## 9. Troubleshooting
 
 | Symptom | Cause / fix |
@@ -267,6 +320,7 @@ curl -s -u elastic:$P -H 'elastic-api-version: 2023-10-31' \
 | many rules with "Unable to find matching indices" | the data source is not connected yet (e.g. no agents) – expected |
 | no pfSense data | pfSense remote syslog to `<stack-IP>:5141`, contents `Everything` ([README 2.3](elk/README.md#23-pfsense--step-by-step)) |
 | flood of "Stack message received" | a host forwards its whole syslog to 5142 – `sudo tcpdump -ni any port 5142` shows the sender |
+| enrollment fails: "Installed as a system package" / `/usr/bin/elastic-agent: no such file` | old elastic-agent `.deb` / `.rpm` still registered: `sudo apt purge elastic-agent` (or `rpm -e`), remove `/etc/elastic-agent /var/lib/elastic-agent /usr/share/elastic-agent /opt/Elastic/Agent`, run the enrollment script again |
 | agent does not connect | from the client: `curl -k https://<stack-IP>:8220/api/status`; ufw / pfSense rules between VLANs |
 | `401 Unauthorized` on API calls | wrong folder (no `.env`) or old password after a reset |
 | ES\|QL error "no viable alternative" | reserved word as column name (`first`, `last`, `minute`, …) – rename it |
@@ -274,8 +328,8 @@ curl -s -u elastic:$P -H 'elastic-api-version: 2023-10-31' \
 
 ## 10. Security of the stack host
 
-- SSH only with key + TOTP ([host_hardening](host_hardening/README.md)); the daily `check_ssh_mfa.sh` alerts if MFA is missing.
+- SSH only with key + TOTP ([host_hardening](host_hardening/README.md)); the daily `scripts/check_ssh_mfa.sh` (03:00) alerts if MFA is missing.
 - Local console login (keyboard / hypervisor) is the break-glass access – protect physical / hypervisor access.
-- Secrets: `elk/.env` and all `custom_vars.conf` files are git-ignored – never commit them; the repository is public.
+- Secrets: `elk/.env` and all `custom_vars.conf` are git-ignored – never commit them; the repository is public.
 - Only outbound connections leave the site: alerts / status (SOC), Elastic package registry, threat intel feeds, block lists. No inbound ports from the internet.
 - Enrollment tokens (output of `agent_enrollment.sh`) are secrets – delete copies after use.
