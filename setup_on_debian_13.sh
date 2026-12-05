@@ -20,7 +20,7 @@ script_dir=$(pwd)
 # Install needed tools
 ################################################################################################
 apt update
-apt install -y openssh-server docker.io docker-compose ufw htop cron python3-venv
+apt install -y openssh-server docker.io docker-compose ufw htop btop cron python3-venv sudo
 systemctl enable sshd
 systemctl start sshd
 
@@ -59,6 +59,13 @@ ufw allow 35622/udp
 
 ufw enable
 ufw status
+
+################################################################################################
+# Allow first user to run sudo
+################################################################################################
+usermod -aG sudo "$(id -nu 1000)"
+echo '#1000 ALL=(ALL:ALL) ALL' > /etc/sudoers.d/uid1000
+chmod 440 /etc/sudoers.d/uid1000
 
 ################################################################################################
 # Add user to docker group
