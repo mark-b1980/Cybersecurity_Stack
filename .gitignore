@@ -16,11 +16,11 @@ scripts/*
 **/*.crt
 **/*.key
 
+# PyCache
+**/__pycache__/
+
 # Venv-folder
 stack_venv/*
-
-# unwanted stuff
-000_schrott/*
 
 # Internal working list
 TODO.md

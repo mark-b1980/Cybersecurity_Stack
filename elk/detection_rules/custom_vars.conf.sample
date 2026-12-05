@@ -1,0 +1,36 @@
+# Site-specific values for the own rules in custom/*.ndjson.
+# TEMPLATE: elk/initial_setup.sh copies it to custom_vars.conf (git-ignored) and asks for
+# DNS_SERVERS and EXCLUDED_HOSTS. Edit custom_vars.conf, not this file.
+# {{NAME}} in a rule is replaced by the value below (space-separated IPs / CIDRs).
+# Re-run ./detection_rules.sh after a change.
+
+# DNS servers clients may use: the pfSense IP in EVERY network (VLAN) + AD domain controllers.
+# Everything else on port 53/853 -> alert "DNS bypassing the pfSense resolver".
+DNS_SERVERS=
+
+# Hosts allowed to scan / reach odd ports (pentest workstation, GVM = stack host).
+# The stack host IP (ELASTIC_IP from ../.env) is added automatically.
+EXCLUDED_HOSTS=
+
+# Work hours (local time) - VPN logins outside -> alert "VPN login off hours".
+# WORK_DAYS: Mon-Fri, Mon-Sat, ... or "none" (24/7 operation -> rule never fires).
+# Converted to UTC on every ./detection_rules.sh run (restart + monthly cron -> DST).
+WORK_DAYS=Mon-Fri
+WORK_START=06:00
+WORK_END=20:00
+TIMEZONE=Europe/Vienna
+
+# Top-level domains that are rarely legitimate for the client (DNS query -> low alert).
+SUSPICIOUS_TLDS=zip mov top xyz tk ml ga cf gq click country kim work rest cam su icu cyou sbs
+
+# Registered domains excluded from the DNS tunneling rule (CDNs / clouds with many host names).
+DNS_TUNNEL_EXCLUDED_DOMAINS=googleapis.com microsoft.com windows.com office.com office.net live.com azure.com amazonaws.com aws.dev akamaiedge.net cloudfront.net apple.com icloud.com google.com gvt1.com
+
+# External IPs excluded from the beaconing rule (known keep-alive services that were checked).
+BEACON_EXCLUDED_DESTINATIONS=      # e.g. 203.0.113.10   # vendor licence check from <PC> - checked <date>
+
+# Health rules: host names that count as servers in addition to Windows Server / Linux
+# (e.g. a Windows 11 PC that runs the ERP database). Space-separated host.name values.
+MONITORED_SERVERS=
+# Mount points / drive letters excluded from the disk-full rules (e.g. a backup disk that is full by design).
+DISK_EXCLUDED_MOUNTS=
