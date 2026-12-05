@@ -1,8 +1,18 @@
 filebeat.inputs:
+  # Web server access logs (Apache / Nginx combined format) from fetch_webhost_logs.sh
+  # -> parsed by the Kibana Apache integration pipeline (index template of logs-apache.access-*)
+  - type: filestream
+    id: webhost-access
+    paths:
+      - ingest_data/webhost_*.log
+    index: "logs-apache.access-default"
+
+  # Any other log file dropped into the ingest folder (unparsed)
   - type: filestream
     id: default-filestream
     paths:
       - ingest_data/*.log
+    prospector.scanner.exclude_files: ['webhost_.*\.log$']
 
 filebeat.autodiscover:
   providers:

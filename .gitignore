@@ -1,5 +1,8 @@
 CLAUDE.md
 
+# Active scripts
+scripts/*
+
 # Data- and config-folders
 **/data/*
 
@@ -20,3 +23,6 @@ stack_venv/*
 
 # Internal working list
 TODO.md
+
+# client-specific web host list (script_samples)
+script_samples/webhosts.conf

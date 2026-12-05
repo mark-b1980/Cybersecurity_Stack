@@ -49,3 +49,7 @@ docker compose up -d
 echo "Waiting 20 seconds for services to start fully ..."
 sleep 20
 docker compose ps
+
+# Kibana configuration as code (idempotent): agent policies + integrations, detection rules
+./kibana_setup.sh
+./detection_rules.sh

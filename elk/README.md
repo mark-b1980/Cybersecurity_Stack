@@ -2,6 +2,50 @@
 
 Elasticsearch, Kibana, Fleet Server, Logstash, Filebeat and Metricbeat as Docker Compose stack.
 
+## 0. Deployment playbook (new client site)
+
+Work through these steps in order. Everything that can be automated runs in the scripts – the remaining manual steps are listed here with a link to the details.
+
+| # | Step | How |
+|---|---|---|
+| 1 | Host prepared (Debian 13, Docker, ufw ports) – size it per [0.1](#01-host-sizing-single-host) | `sudo ./setup_on_debian_13.sh` (repo root), then SSH MFA: `sudo ./host_hardening/ssh_mfa.sh` ([guide](../host_hardening/README.md)) |
+| 2 | Install ELK, get the `elastic` password | `./initial_setup.sh` as the uid 1000 user (asks for the optional threat intel keys – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) → note the password, store `elk/.env` in the password manager |
+| 3 | Automatic Kibana configuration (runs in step 2 and on every `./restart.sh`) | `kibana_setup.sh`: integrations (system, windows, pfSense assets), agent policies, data views · `detection_rules.sh`: prebuilt + own rules ([7](#7-detection-rules)) |
+| 4 | Log in to Kibana | `http://<ELK_IP>:5601`, user `elastic` |
+| 5 | pfSense sends logs, NetFlow | [2.3](#23-pfsense--step-by-step) a–g |
+| 6 | Access points / switches send logs | [2.5](#25-access-points-and-switches-port-5143--514) (Omada or Cisco) |
+| 7 | Stack scripts report errors | [2.4](#24-stack-messages-port-5142), cron file from `script_samples/crontab.sample` |
+| 8 | Enroll Windows / Linux / macOS hosts | [6](#6-endpoint-enrollment-elastic-agent) – `./agent_enrollment.sh` prints the commands |
+| 9 | Check data arrives | [2.1](#21-overview) "Test whether data arrives", Kibana Discover with the data views |
+| 10 | Client-specific rule tuning (after 1–2 weeks) | [7](#7-detection-rules) – `detection_rules/disabled_rules.conf`, exceptions |
+| 10b | Threat intel keys, web hosts | abuse.ch / OTX keys (asked by `initial_setup.sh`, else `.env` – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) · `script_samples/webhosts.conf` ([2.1](#21-overview)) · `detection_rules/custom_vars.conf` (DNS servers, scanners, work hours – [7](#7-detection-rules)) |
+| 11 | Backup | UrBackup include/exclude ([3](#3-backup--daily-snapshots)), `./snapshot_status.sh` next day |
+
+### 0.1 Host sizing (single host)
+
+The whole stack (ELK, GVM, Velociraptor) runs on one host. Sizing per number of **endpoints** with the Elastic Agent (Windows with Sysmon, Security and PowerShell logs), plus pfSense logs, NetFlow (DNSBL noise filtered) and APs / switches:
+
+| Endpoints | CPU cores | RAM (host) | `ES_MEM_LIMIT` / `KB_MEM_LIMIT` | Disk (SSD) | Ingest / day (approx.) |
+|---|---|---|---|---|---|
+| up to 10 | 6 | 16 GB | 4g / 2g | 1 TB | 2–3 GB |
+| up to 25 | 8 | 24 GB | 6g / 2g | 1 TB | 3–4 GB |
+| up to 50 | 12 | 32 GB | 8g / 2g | 2 TB | 4–5 GB |
+| up to 100 | 16 | 64 GB | 16g / 3g | 4 TB | 6–8 GB |
+
+**Assumptions:**
+- About 50 MB per endpoint per day (indexed), plus about 2 GB per day for the network sources.
+- **90 days** of online data.
+- About the same amount again for the snapshots in `data/backup`.
+- About 100 GB for the OS, Docker images, GVM and Velociraptor.
+
+**Notes:**
+- **CPU** is planned for a large rule set: detection rules run every 5 minutes as searches, so each enabled data source adds load. With only the baseline (~250 rules) the next lower row is enough.
+- **SSD/NVMe only.** Elasticsearch on HDD is too slow for detection rules and searches.
+- RAM: Elasticsearch takes half of `ES_MEM_LIMIT` as heap and uses the rest of the host RAM as file cache. GVM needs about 4 GB during scans.
+- Set `ES_MEM_LIMIT` / `KB_MEM_LIMIT` in `elk/.env`, then run `./restart.sh`. Kibana needs at least 2g, because 1g crashes while it handles the prebuilt rules.
+- Check the real volume after 1–2 weeks: Kibana → `Stack Management` → `Index Management` → `Data Streams` (storage size ÷ days). Noisy sources are mostly Windows Security logs from servers and DNS logs from the pfSense.
+- Above about 100 endpoints, or with Elastic Defend on all hosts, plan more disk and RAM, or shorten retention.
+
 ## 1. Folder layout – all data in `elk/data/`
 
 Everything the stack stores lives in the `data` subdirectory of this folder (bind mounts, no Docker volumes). The paths are fixed in `docker-compose.yml`; `restart.sh` creates the directories and migrates the old flat layout automatically.
@@ -40,13 +84,14 @@ Also back up `elk/.env` (passwords, `ENCRYPTION_KEY` – without the same key Ki
 | `5143/udp`, `514/udp` | **APs and switches** – Omada or Cisco, depending on the client. `514` is the standard syslog port for devices without a port setting (Cisco Catalyst 1200/1300, CBW150AX); both ports go to the same input | `logs-network.syslog-default` | Logstash (syslog; Cisco `%FAC-SEV-MNEMONIC` detected automatically) |
 | `2055/udp` | NetFlow v9 / IPFIX from pfSense softflowd | `logs-netflow.pfsense-default` (30 days) | Logstash `netflow` codec |
 | `5044/tcp` | Beats (reserved, currently unused) | `logs-beats.generic-default` | – |
-| `8220/tcp` | Fleet Server – Elastic Agents (Windows / Sysmon, Linux) | per integration | Fleet integrations |
-| – | Files dropped into `data/ingest/filebeat/*.log` (e.g. web host logs, see `script_samples/fetch_webhost_logs.sh`) | Filebeat default | – |
+| `8220/tcp` | Fleet Server – Elastic Agents (Windows / Linux / macOS, see [6](#6-endpoint-enrollment-elastic-agent)) | `logs-windows.*`, `logs-system.*` | Fleet integrations |
+| – | **Web host access logs** `data/ingest/filebeat/webhost_*.log` – downloaded daily by `script_samples/fetch_webhost_logs.sh` (all domains of one or more hosting accounts, `webhosts.conf`; domain → `url.domain`) | `logs-apache.access-default` | Kibana **Apache integration** pipeline (Apache / Nginx combined format) + `logs-apache.access@custom` (keeps invalid attack URLs, sets `url.domain` from the file name) |
+| – | Other files dropped into `data/ingest/filebeat/*.log` | Filebeat default | – |
 | – | Files dropped into `data/ingest/logstash/` | `logs-ingest.file-default` | – |
 
 All ports are opened in ufw by `setup_on_debian_13.sh`. Timestamps without a time zone (RFC 3164) are interpreted as `Europe/Vienna` (`logstash.conf`).
 
-The one-time Kibana setup (pfSense integration, data views) is described in [2.2](#22-kibana--one-time-setup-pfsense-integration-and-data-views).
+The Kibana side (pfSense integration, data views) is set up automatically, see [2.2](#22-kibana--automatic-setup-integrations-data-views).
 
 **Test whether data arrives** (on the stack host):
 
@@ -56,47 +101,28 @@ sudo tcpdump -ni any udp port 5141 or udp port 5143 or udp port 514 or port 5142
 
 In Kibana `Discover`, select the data view and check the newest documents. For pfSense, documents with an `error.message` field were not parsed by the integration – check the pfSense log format (step 2.3 a) and that the integration is installed (2.2).
 
-### 2.2 Kibana – one-time setup (pfSense integration and data views)
+### 2.2 Kibana – automatic setup (integrations, data views)
 
-Do this once after the first start (and again after `hard_reset.sh` / `initial_setup.sh --new`). Kibana needs outbound internet access to the Elastic Package Registry (`epr.elastic.co`) – if the integrations catalog is empty, check DNS / HTTPS from the stack host.
+`kibana_setup.sh` runs automatically on every `./restart.sh` (and therefore also in `initial_setup.sh`). It is idempotent – it only creates what is missing. Kibana needs outbound internet access to the Elastic Package Registry (`epr.elastic.co`); if the script hangs at the package installation, check DNS / HTTPS from the stack host.
 
-**a) Install the pfSense integration (parsing + dashboards)**
+| What | Details |
+|---|---|
+| Integration **pfSense** | only the assets: ingest pipeline that parses the pfSense syslog lines (firewall, Unbound, DHCP, VPN …), index template, dashboards. **No agent** – Logstash delivers the data. Never use `Add pfSense` in the UI (creates an unneeded agent policy). |
+| Integrations **system**, **windows** | used by the endpoint agent policies ([6](#6-endpoint-enrollment-elastic-agent)) |
+| Agent policies | `Windows Endpoints`, `Linux Endpoints`, `macOS Endpoints` ([6](#6-endpoint-enrollment-elastic-agent)) |
+| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `Windows endpoints`, `Linux / macOS endpoints` |
 
-The integration provides the ingest pipeline that parses the pfSense syslog lines (firewall, Unbound, DHCP, VPN, Suricata …) into fields, the index template and dashboards. **No Elastic Agent is installed** – Logstash delivers the data, only the integration's assets are used.
+Run it manually: `./kibana_setup.sh`. Updating integrations: Kibana -> `Integrations` -> `Installed integrations` -> integration -> `Settings` -> `Upgrade` (Logstash needs no change – the index template points to the current pipeline).
 
-1. Kibana -> ☰ -> `Management` -> **`Integrations`**.
-2. Search **`pfSense`** and open it.
-3. Tab **`Settings`** -> **`Install pfSense assets`** -> confirm. Do **not** click `Add pfSense` (that would create an agent policy, which is not needed).
-4. Check:
-   - ☰ -> `Stack Management` -> `Ingest Pipelines` -> search `pfsense` -> `logs-pfsense.log-<version>` exists.
-   - `Stack Management` -> `Index Management` -> `Index Templates` -> `logs-pfsense.log` exists.
-5. **If pfSense logs arrived before the integration was installed**, the data stream was created without the integration's template and pipeline. Roll it over once so new data is parsed: ☰ -> `Management` -> `Dev Tools` -> run
-   ```
-   POST logs-pfsense.log-default/_rollover
-   ```
-   Already stored documents stay unparsed; new ones are parsed.
-6. Dashboards: ☰ -> `Analytics` -> `Dashboards` -> search `pfSense`.
+**If pfSense logs arrived before the integration was installed**, the data stream was created without the integration's template and pipeline. Roll it over once so new data is parsed: Kibana -> `Management` -> `Dev Tools`:
 
-**Updating the integration:** `Integrations` -> `Installed integrations` -> `pfSense` -> `Settings` -> `Upgrade`. The pipeline name changes with the version; Logstash does not need to be changed because the index template points to the current pipeline.
+```
+POST logs-pfsense.log-default/_rollover
+```
 
-**b) NetFlow – no integration needed**
+pfSense dashboards: Kibana -> `Analytics` -> `Dashboards` -> search `pfSense`.
 
-NetFlow is decoded by Logstash itself (`netflow` codec) and written to `logs-netflow.pfsense-default`; the index template and the 30-day ILM policy are created automatically by the `setup` container. The Kibana *NetFlow Records* integration is **not** used – it expects data collected by an Elastic Agent with different field names, its dashboards would stay empty.
-
-To work with NetFlow, only a data view is needed (step c). Useful fields: `netflow.ipv4_src_addr`, `netflow.ipv4_dst_addr`, `netflow.l4_src_port`, `netflow.l4_dst_port`, `netflow.protocol` (6 = TCP, 17 = UDP), `netflow.in_bytes`, `netflow.in_pkts`. Example in Discover: all connections of one client to the internet on port 443 – `netflow.ipv4_src_addr: 192.168.10.50 and netflow.l4_dst_port: 443`. Own visualisations (e.g. top talkers by bytes) can be built with `Lens`.
-
-**c) Create data views**
-
-☰ -> `Stack Management` -> `Data Views` -> `Create data view` – one per source:
-
-| Name | Index pattern | Timestamp field |
-|---|---|---|
-| pfSense | `logs-pfsense.log-*` | `@timestamp` |
-| NetFlow | `logs-netflow.pfsense-*` | `@timestamp` |
-| Stack messages | `logs-stack.syslog-*` | `@timestamp` |
-| Network devices | `logs-network.syslog-*` | `@timestamp` |
-
-The pfSense integration may already have created a data view `logs-*`; the specific views above are easier to work with.
+**NetFlow – no integration needed.** NetFlow is decoded by Logstash itself (`netflow` codec) and written to `logs-netflow.pfsense-default`; template and ILM policy come from the `setup` container. The Kibana *NetFlow Records* integration is **not** used – it expects agent-collected data with different field names. Useful fields: `netflow.ipv4_src_addr`, `netflow.ipv4_dst_addr`, `netflow.l4_src_port`, `netflow.l4_dst_port`, `netflow.protocol` (6 = TCP, 17 = UDP), `netflow.in_bytes`, `netflow.in_pkts`. Example: `netflow.ipv4_src_addr: 192.168.10.50 and netflow.l4_dst_port: 443`. Own charts (e.g. top talkers) with `Lens`.
 
 ### 2.3 pfSense – step by step
 
@@ -122,6 +148,7 @@ Replace `<ELK_IP>` with the IP of the stack host. The pfSense must reach it on t
 
 - Block rules you want to see in the SIEM: edit the rule -> ✓ `Log packets that are handled by this rule`. The default block rule is already covered by a).
 - Important pass rules (e.g. MGMT access, VPN to internal networks, egress exceptions): enable logging as well – these are the rules an attacker would use.
+- **All pass rules on the WAN interface** (port forwards / NAT rules, VPN ports): ✓ `Log packets that are handled by this rule`. Required for the rules "Blocked Internet source later allowed" and "Internet connection to an admin port allowed" ([7](#7-detection-rules)). Volume is small – only inbound connections that are allowed.
 
 **c) pfBlockerNG – IP blocking**
 
@@ -189,9 +216,9 @@ source "$STACK/script_samples/stack_event.sh"; stack_event err mybackup "somethi
 | `host.hostname` | sending host |
 | `message` | the text |
 
-**Alerting:** create a Kibana rule (`Stack Management` -> `Rules` -> `Elasticsearch query`) on `logs-stack.syslog-*` with `log.syslog.severity.code <= 3` (error and worse) to be notified about failing scripts.
+**Alerting (automatic):** **every** message on this port creates a **high** alert "SOC - Stack message received" (custom rule `pentest-experts-com-stack-message` in `detection_rules/custom/pentest-experts-com.ndjson`, imported by `detection_rules.sh`). So only send problems here – never routine "OK" messages, and never forward a host's whole syslog to 5142 (e.g. an old rsyslog `*.* @<ELK_IP>:5142` line in `/etc/rsyslog.d/`).
 
-Already reporting to this port: `script_samples/heartbeat.sh` (failed checks), `script_samples/fetch_webhost_logs.sh` (failed downloads).
+Already reporting to this port: `script_samples/heartbeat.sh` (failed checks), `script_samples/fetch_webhost_logs.sh` (failed downloads), `host_hardening/check_ssh_mfa.sh` (SSH MFA not active).
 
 ### 2.5 Access points and switches (port 5143 / 514)
 
@@ -270,7 +297,7 @@ Verify with `show logging` (the host must show as active, message counters incre
 
 ### 2.6 Planned sources
 
-Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, Elastic Agents with Sysmon on Windows clients, TrueNAS, UrBackup server, Microsoft 365 audit logs.
+Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, TrueNAS, UrBackup server, Microsoft 365 audit logs.
 
 ## 3. Backup – daily snapshots
 
@@ -336,12 +363,171 @@ The script stops the stack, **deletes** `data/live/esdata01`, starts only Elasti
 
 **Test the restore** every few months on a spare VM. A backup that was never restored is not a backup.
 
+## 6. Endpoint enrollment (Elastic Agent)
+
+Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the Fleet Server of the stack (`https://<ELK_IP>:8220`). The agent policies are created automatically by `kibana_setup.sh`:
+
+| Policy | Integrations | Collected |
+|---|---|---|
+| `Windows Endpoints` | System, Windows | Security, System, Application log · **Sysmon** · PowerShell / PowerShell Operational · **Windows Defender** · **AppLocker** · forwarded events · metrics |
+| `Linux Endpoints` | System | auth log, syslog / journald, metrics |
+| `macOS Endpoints` | System | system logs, metrics |
+
+**Prerequisites on the host:** outbound HTTPS to `artifacts.elastic.co` (agent download), TCP **8220** and **9200** to `<ELK_IP>`. On Windows: install **Sysmon** first (`endpoint_security/Sysmon/Windows/install.ps1`) – without it the Sysmon rules have no data.
+
+**Step by step**
+
+1. **Already enrolled somewhere else?** Check on the host:
+   - Windows (admin PowerShell): `& 'C:\Program Files\Elastic\Agent\elastic-agent.exe' status`
+   - Linux / macOS: `sudo elastic-agent status`
+
+   If an agent is installed and connected to another Fleet (or an old installation of this stack), remove it first:
+   - Windows: `& 'C:\Program Files\Elastic\Agent\elastic-agent.exe' uninstall --force`
+   - Linux / macOS: `sudo elastic-agent uninstall --force`
+
+   If the old agent has tamper protection, `uninstall` needs the uninstall token from the old Kibana (`Fleet` -> `Uninstall tokens`): `… uninstall --uninstall-token <token>`.
+   Also check for old standalone Beats (Winlogbeat / Filebeat services) shipping elsewhere and remove them.
+2. **Get the install commands** on the stack host:
+   ```sh
+   ./agent_enrollment.sh            # all operating systems
+   ./agent_enrollment.sh windows    # or: linux | macos
+   ```
+   The output contains the enrollment token (treat it as a secret) and the stack CA certificate embedded in the commands – nothing has to be copied to the host separately.
+3. **Run the commands** on the host: Windows in an **administrator PowerShell**, Linux / macOS in a terminal with `sudo`. ARM Linux: replace `x86_64` with `arm64`; Intel Macs: replace `aarch64` with `x86_64`.
+4. **macOS only:** grant the agent **Full Disk Access** (System Settings -> Privacy & Security -> Full Disk Access -> add `/Library/Elastic/Agent/elastic-agent`), otherwise many logs cannot be read. With MDM, deploy a PPPC profile instead.
+5. **Check:** Kibana -> `Management` -> `Fleet` -> `Agents` – the host shows `Healthy` within a minute. Data: Discover with the data views `Windows endpoints` or `Linux / macOS endpoints`.
+
+**Many Windows hosts:** run the PowerShell block via GPO startup script, Intune (platform script) or the RMM tool; the enrollment token stays valid until it is revoked in `Fleet` -> `Enrollment tokens`.
+
+**Remove a host:** Kibana `Fleet` -> `Agents` -> host -> `Unenroll`, then `uninstall` on the host (step 1).
+
+## 7. Detection rules
+
+`detection_rules.sh` runs automatically on every `./restart.sh` (idempotent). It
+
+1. installs / updates the **Elastic prebuilt rules** (the open-source "community" rules from Elastic's `detection-rules` repository; ~2 300 rules, installed **disabled**),
+2. enables the **baseline**: for every data source in `detection_rules/enabled_tags.conf` the rules with severity **medium, high or critical**, **without building-block rules** (`Rule Type: BBR` – they create no visible alerts and only cost resources),
+3. disables every rule listed in `detection_rules/disabled_rules.conf` (client-specific tuning),
+4. imports all own rules from `detection_rules/custom/*.ndjson`, with the client-specific values from `detection_rules/custom_vars.conf` filled in (the repository version overwrites changes made in the UI; own rules that were removed from the repository are deleted in Kibana).
+
+**Baseline – why this selection**
+
+| Excluded | Reason |
+|---|---|
+| Data sources that are not ingested (AWS, CrowdStrike, Okta, …) | no data – they only run and cost resources (every rule runs every 5 minutes) |
+| Severity `low` | mostly hunting signals – many alerts, little value for a small SOC |
+| Building-block rules | no own alerts |
+| Elastic Defend rules (~1 000) | only when Elastic Defend is deployed – enable the tag in `enabled_tags.conf` and watch the cluster load |
+
+Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShell Logs` (≈ 220 rules). When a source is connected, remove the `#` in front of its tag (Active Directory, Microsoft 365, Entra ID, Auditd, Elastic Defend) and run `./detection_rules.sh`.
+
+**Tuning (per client, after 1–2 weeks of operation)**
+
+1. Kibana -> `Security` -> `Alerts` -> group by `Rule name` – which rules create most alerts?
+2. For each noisy rule decide:
+   - **false positive for one host / user / process** → add an **exception** on the rule (Alerts -> alert -> `Add rule exception`). Exceptions are kept on rule updates and restarts.
+   - **rule is useless at this client** → add the exact rule name to `detection_rules/disabled_rules.conf` and run `./detection_rules.sh`. Do **not** only disable it in the UI – the next restart would enable it again.
+3. Document the decisions (date, reason) as comments in `disabled_rules.conf`.
+
+**Own rules**
+
+Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Four files, 44 rules:
+
+**`pentest-experts-com.ndjson` – internal / infrastructure (17):**
+
+| Source | Rules (severity) |
+|---|---|
+| Stack (5142) | every stack message (high) |
+| pfSense / Suricata | Suricata priority 1 (high) · priority-2 burst ≥ 10 / 15 min (medium) · web GUI brute force ≥ 5 / 10 min (high) · configuration change (medium) · web GUI login (low) |
+| NetFlow | internal port scan > 50 ports / 5 min (high) · SMB/RPC/RDP/Telnet/VNC/SQL from LAN to Internet (high) · DNS to other servers than `DNS_SERVERS` (medium) · > 2 GB upload to one external IP / hour (medium, ES\|QL) |
+| Windows | Defender malware detected (high) · Defender protection disabled / exclusion added (high) · AppLocker block (medium) · user added to Administrators / Domain Admins / … (high, EN + DE group names) · Elastic Agent stopped (high, also Linux) |
+| Linux | SSH brute force ≥ 10 / 5 min per source (high) |
+| Switches / APs | Cisco / Omada login failure, config change, err-disable, port-security violation (medium) |
+
+**`pentest-experts-com-external.ndjson` – external threats (14):**
+
+| Source | Rules (severity) |
+|---|---|
+| pfSense firewall | blocked Internet source later allowed – EQL sequence (high) · Internet connection to an admin port allowed (high) · internal host → pfBlockerNG threat list IP (high) |
+| pfSense VPN | VPN brute force ≥ 5 / 10 min (high) · VPN login from a new country per user – new terms, 30 days (high) · VPN login outside work hours (medium) |
+| Suricata | malware / trojan / C2 / exploit / phishing / ThreatFox signature, any priority (high) |
+| DNS (unbound) | suspicious TLD (low) · DNS tunneling: > 200 names under one domain / h or names > 150 chars (high) |
+| NetFlow | C2 / Tor ports outbound (medium) · beaconing: ≥ 50 connections / h, constant size (medium) |
+| Windows | logon from a public IP (high) · password spraying ≥ 10 users / source / 10 min (high) · risky downloaded file with Mark-of-the-Web: ISO, LNK, JS, HTA, OneNote … (medium) |
+
+**`pentest-experts-com-web.ndjson` – website attacks (3)**, see [7.1](#71-web-attack-detection).
+
+**`pentest-experts-com-health.ndjson` – server / endpoint health (10)**, to catch the common causes of downtime early:
+
+| Source | Rules (severity) |
+|---|---|
+| Agent metrics | disk > 90 % (medium, hourly) · disk > 97 % (high) · **server stopped reporting** > 30 min – host down, network or agent stopped (high; only Windows Server, Linux and `MONITORED_SERVERS`, clients are switched off at night) |
+| Windows System log | drive / storage controller / NTFS error (high) · hardware error WHEA – CPU, RAM, mainboard (high) · crash / unexpected shutdown / power loss (medium) · service terminated unexpectedly (medium) |
+| Linux syslog | disk I/O / filesystem error or smartd SMART warning (high) · out of memory, process killed (medium) · systemd service failed (medium) |
+
+Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enrolled agents ([6](#6-endpoint-enrollment-elastic-agent)); SMART warnings on Linux need `smartmontools` (`smartd`) on the host. The stack host itself is covered by `script_samples/heartbeat.sh` (disk) until it is enrolled.
+
+**Per client – `detection_rules/custom_vars.conf`:**
+
+| Value | Meaning |
+|---|---|
+| `DNS_SERVERS` | DNS servers clients may use: the pfSense IP in **every** network / VLAN + AD domain controllers – all others alert |
+| `EXCLUDED_HOSTS` | allowed scanners (pentest workstation); the stack host (GVM) is added automatically |
+| `WORK_DAYS`, `WORK_START`, `WORK_END`, `TIMEZONE` | work hours for "VPN login outside work hours" (default Mon-Fri 06:00–20:00 Europe/Vienna; `WORK_DAYS=none` for 24/7). Converted to UTC on every run – the monthly cron entry keeps summer / winter time right |
+| `SUSPICIOUS_TLDS` | TLD list for the suspicious-TLD rule |
+| `DNS_TUNNEL_EXCLUDED_DOMAINS` | CDNs / clouds with many host names |
+| `BEACON_EXCLUDED_DESTINATIONS` | checked keep-alive services (external IPs) |
+| `MONITORED_SERVERS` | extra host names treated as servers by "server stopped reporting" (e.g. a Windows 11 PC running the ERP database) |
+| `DISK_EXCLUDED_MOUNTS` | mount points / drive letters excluded from the disk-full rules |
+
+Rules use them as `{{NAME}}` (rendered by `detection_rules/render_custom.py`). After a change: `./detection_rules.sh`.
+
+**Prerequisites:** pfSense Remote Syslog Contents = `Everything` and logging on the WAN pass rules ([2.3](#23-pfsense--step-by-step) a, b); pfBlockerNG IP lists with logging (2.3 c); Windows / Linux rules need enrolled agents ([6](#6-endpoint-enrollment-elastic-agent)); the phishing-file rule needs Sysmon event 15 in the Sysmon config. Rules without data show "Unable to find matching indices" in the rule monitor – expected until the source is connected.
+
+To add a rule:
+1. Build and test it in Kibana (`Security` -> `Rules` -> `Create new rule`).
+2. Export it: rule -> `…` -> `Export rule` → an `.ndjson` file.
+3. Copy the line(s) into a file in `detection_rules/custom/` (e.g. `windows.ndjson`). Use a stable `rule_id` starting with `pentest-experts-com-` and the tag `SOC Custom`. Client-specific values as `{{NAME}}` placeholder + entry in `custom_vars.conf`.
+4. Run `./detection_rules.sh` – the rule is imported on every stack, now and after reinstalls.
+
+### 7.1 Web attack detection
+
+Website access logs (web host, via `script_samples/fetch_webhost_logs.sh`, see [2.1](#21-overview)) are checked by three ES|QL rules every hour on the **newly ingested** lines (the logs arrive once a day, so the rules use `event.ingested`, not the request time):
+
+| Rule | Detects | Severity |
+|---|---|---|
+| Web attack attempts | per source IP and category: **SQL injection, XSS, path traversal / file inclusion, command injection, Log4Shell / template injection, SSRF, sensitive file probes** (`.env`, `.git`, `wp-config.php`, backups), **attack tools** (sqlmap, nikto, nuclei, wpscan, …) | medium |
+| Web attack with successful response | traversal / file inclusion, sensitive file, command or SQL injection answered with **HTTP 200** and a body – possible data disclosure | high |
+| Web login brute force | ≥ 20 requests from one IP to `wp-login.php`, `xmlrpc.php`, `/administrator`, `/user/login`, `/admin` | medium |
+
+**OWASP Top 10 coverage from access logs:** A01 broken access control (traversal, sensitive files), A03 injection (SQLi, XSS, command, template), A05 misconfiguration probes, A06 vulnerable components (Log4Shell, scanner fingerprints), A07 authentication failures (login brute force), A10 SSRF. **Not visible in access logs:** POST bodies (most login / form attacks), A02 cryptographic failures, A04 insecure design, A08 integrity failures, A09 logging failures – these need a WAF (e.g. the web host's ModSecurity, Cloudflare) or application logs. Detection is after the fact (next day) – blocking needs a WAF.
+
+### 7.2 Threat intelligence (abuse.ch, AlienVault OTX)
+
+Indicator feeds are pulled by the agent in the Fleet Server container (no extra host), and Elastic's prebuilt **Threat Intel Indicator Match** rules (IP, URL, hash, registry) compare all logs against them – pfSense firewall / DNS, NetFlow (Logstash copies the NetFlow IPs to `source.ip` / `destination.ip`), web logs, endpoints.
+
+| Feed | Content | Key (free, one per SOC) | `.env` |
+|---|---|---|---|
+| **abuse.ch** | URLhaus (malware URLs), ThreatFox (IOCs), Feodo / SSL blacklist (botnet C2), MalwareBazaar (hashes) | <https://auth.abuse.ch> – log in (Microsoft / Google / GitHub), copy the **Auth-Key** | `ABUSECH_AUTH_KEY` |
+| **AlienVault OTX** | community pulses: phishing domains, C2 IPs, APT indicators (subscribed pulses, refreshed hourly, indicators expire after 90 days) | <https://otx.alienvault.com> – sign up → `Settings` → **OTX Key**. New accounts are subscribed to AlienVault's own pulses; subscribe to more (users / groups) for more coverage | `OTX_API_KEY` |
+
+**Terms of use:** both feeds are free only under the provider's terms. Before use, check whether protecting a company network counts as commercial use and needs a paid license ([abuse.ch terms](https://abuse.ch/terms-of-use/), [OTX end user agreement](https://www.levelblue.com/legal/otx-eula-terms)). The account and API key should belong to the organisation whose network is protected.
+
+**Setup:** `initial_setup.sh` asks for both keys (Enter = skip). To add or change a key later: edit `elk/.env`, then `./kibana_setup.sh && ./detection_rules.sh`. Check after ~1 hour: Discover, index pattern `logs-ti_*` has documents; Kibana → `Fleet` → agent `fleet-server` → no errors on the `ti_*` integrations.
+
+Not included on purpose: Spamhaus DROP / Emerging Threats (already **blocked** on the pfSense by pfBlockerNG), MISP / OpenCTI (need an own threat intel platform), commercial feeds.
+
+**Alerts** appear in Kibana -> `Security` -> `Alerts`. Forwarding alerts to the SOC is not implemented yet (Basic license has no e-mail / webhook actions) – see `TODO.md`.
+
 ## 5. Scripts
 
 | Script | Purpose |
 |---|---|
-| `initial_setup.sh` | First installation: create `.env` with new passwords and start the stack. `--new` starts over (new passwords + CA, deletes all data except `data/backup/`) |
-| `restart.sh` | Create the `data/` directories (migrates the old flat layout), restart the stack |
-| `hard_reset.sh` | Delete all data in `data/` **except** `data/backup/`, start from scratch |
+| `initial_setup.sh` | First installation on an empty folder: create `.env` with new passwords, pull the images, start the stack via `restart.sh` (incl. Kibana setup and detection rules). Aborts if `.env` or data exist |
+| `restart.sh` | Create the `data/` directories (migrates the old flat layout), restart the stack, then run `kibana_setup.sh` and `detection_rules.sh` |
+| `kibana_setup.sh` | Integrations, agent policies, data views (idempotent) – [2.2](#22-kibana--automatic-setup-integrations-data-views) |
+| `detection_rules.sh` | Prebuilt rule baseline, tuning list, own rules (idempotent) – [7](#7-detection-rules) |
+| `agent_enrollment.sh` | Print the Elastic Agent install commands for Windows / Linux / macOS – [6](#6-endpoint-enrollment-elastic-agent) |
+| `hard_reset.sh` | **Start from scratch** (asks for confirmation): stop the stack, delete **all** of `data/` (incl. snapshots) and `.env`, run `initial_setup.sh`, then fetch the web host logs again |
 | `snapshot_status.sh` | List snapshots, check the last one is recent |
 | `restore_snapshot.sh` | Restore Elasticsearch from a snapshot |

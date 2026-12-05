@@ -1,0 +1,155 @@
+#!/bin/bash
+# ---------------------------------------------------------------
+# kibana_setup.sh - Kibana configuration as code (idempotent, run by
+# restart.sh / initial_setup.sh, safe to re-run):
+#   - integration packages: system, windows, pfsense, apache (pfSense + apache: assets only -
+#     their ingest pipelines parse the pfSense syslog and the web host logs)
+#   - Elastic Agent policies for endpoints:
+#   Windows Endpoints : System (incl. Windows Security log) + Windows (Sysmon, PowerShell, …)
+#   Linux Endpoints   : System (auth, syslog, metrics)
+#   macOS Endpoints   : System
+#
+# Enrollment commands for each policy: ./agent_enrollment.sh
+# ---------------------------------------------------------------
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+ELASTIC_PASSWORD="$(grep -s '^ELASTIC_PASSWORD=' .env | cut -d= -f2-)"
+KB="http://localhost:$(grep -s '^KIBANA_PORT=' .env | cut -d= -f2- || echo 5601)"
+kb() {  # kb <METHOD> <path> [json]
+  curl -s -u "elastic:${ELASTIC_PASSWORD}" -H 'kbn-xsrf: 1' -H 'Content-Type: application/json' \
+       -H 'elastic-api-version: 2023-10-31' -X "$1" "$KB$2" ${3:+-d "$3"}
+}
+json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
+
+echo "Waiting for Kibana / Fleet ..."
+for i in $(seq 1 60); do
+  kb GET /api/fleet/agent_policies?perPage=1 | grep -q '"items"' && break
+  sleep 10
+done
+
+# Install the integration packages (latest version) once.
+# pfsense: only the assets (ingest pipeline, template, dashboards) - Logstash delivers the data.
+for pkg in system windows pfsense apache; do
+  if ! kb GET "/api/fleet/epm/packages/$pkg" | grep -q '"status":"installed"'; then
+    echo "Installing integration package: $pkg"
+    kb POST "/api/fleet/epm/packages/$pkg" '{"force":true}' >/dev/null
+  fi
+done
+pkg_version() { kb GET "/api/fleet/epm/packages/$1" | json "d['item']['version']"; }
+
+# ensure_policy <name> <description> <package ...>
+ensure_policy() {
+  local name="$1" desc="$2"; shift 2
+  local id
+  id=$(kb GET "/api/fleet/agent_policies?perPage=100" | json "next((p['id'] for p in d['items'] if p['name']=='$name'), '')")
+  if [[ -z "$id" ]]; then
+    echo "Creating agent policy: $name"
+    id=$(kb POST "/api/fleet/agent_policies?sys_monitoring=false" \
+          "{\"name\":\"$name\",\"description\":\"$desc\",\"namespace\":\"default\",\"monitoring_enabled\":[\"logs\",\"metrics\"]}" \
+          | json "d['item']['id']")
+  fi
+  local existing
+  existing=$(kb GET "/api/fleet/agent_policies/$id" | json "' '.join(p['package']['name'] for p in d['item'].get('package_policies',[]))")
+  for pkg in "$@"; do
+    [[ " $existing " == *" $pkg "* ]] && continue
+    echo "  adding integration $pkg to $name"
+    kb POST /api/fleet/package_policies \
+      "{\"policy_ids\":[\"$id\"],\"name\":\"$pkg-$(tr ' A-Z' '-a-z' <<<"$name")\",\"namespace\":\"default\",\"package\":{\"name\":\"$pkg\",\"version\":\"$(pkg_version "$pkg")\"}}" \
+      | grep -q '"item"' || echo "  WARNING: could not add $pkg to $name"
+  done
+}
+
+# Windows integration: additionally enable Defender and AppLocker events (endpoint baseline).
+# Read the package policy, switch the streams on, write it back (idempotent).
+enable_windows_streams() {
+  local pp body
+  pp=$(kb GET "/api/fleet/package_policies?perPage=100" | json "next((p['id'] for p in d['items'] if p['name']=='windows-windows-endpoints'), '')")
+  [[ -n "$pp" ]] || return 0
+  body=$(kb GET "/api/fleet/package_policies/$pp?format=simplified" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)["item"]
+for s, cfg in d["inputs"]["windows-winlog"]["streams"].items():
+    if s == "windows.windows_defender" or s.startswith("windows.applocker"):
+        cfg["enabled"] = True
+keep = ("name", "namespace", "description", "policy_ids", "package", "inputs", "vars")
+print(json.dumps({k: v for k, v in d.items() if k in keep}))')
+  kb PUT "/api/fleet/package_policies/$pp?format=simplified" "$body" | grep -q '"item"' \
+    || echo "  WARNING: could not enable Defender / AppLocker streams"
+}
+
+ensure_policy "Windows Endpoints" "Windows clients and servers: Security log, Sysmon, PowerShell" system windows
+ensure_policy "Linux Endpoints"   "Linux servers and clients"                                     system
+ensure_policy "macOS Endpoints"   "macOS clients"                                                 system
+enable_windows_streams
+
+# Threat intelligence feeds, run by the agent of the Fleet Server container (no extra host).
+# Each feed needs a free API key in .env (asked by initial_setup.sh); without key: skipped.
+# The prebuilt "Threat Intel ... Indicator Match" rules are enabled by detection_rules.sh.
+#   ABUSECH_AUTH_KEY  abuse.ch: URLhaus, ThreatFox, Feodo / SSL blacklist, MalwareBazaar  (https://auth.abuse.ch)
+#   OTX_API_KEY       AlienVault OTX: subscribed pulses                                  (https://otx.alienvault.com)
+# ensure_ti <package policy name> <package> <.env key> <python that prints the simplified inputs>
+ensure_ti() {
+  local name="$1" pkg="$2" envkey="$3" inputs_py="$4" key
+  key="$(grep -s "^$envkey=" .env | cut -d= -f2-)"
+  if [[ -z "$key" ]]; then
+    echo "Threat intel $pkg: $envkey not set in .env - skipped (README 7.2)"; return 0
+  fi
+  kb GET "/api/fleet/package_policies?perPage=100" | grep -q "\"name\":\"$name\"" && return 0
+  echo "Adding threat intel integration $pkg to the Fleet Server policy"
+  kb POST "/api/fleet/epm/packages/$pkg" '{"force":true}' >/dev/null
+  kb POST "/api/fleet/package_policies?format=simplified" "$(python3 - "$name" "$pkg" "$(pkg_version "$pkg")" "$key" <<PY
+import json, sys
+name, pkg, ver, key = sys.argv[1:5]
+$inputs_py
+print(json.dumps({"name": name, "namespace": "default", "policy_ids": ["fleet-server-policy"],
+                  "package": {"name": pkg, "version": ver}, "inputs": inputs}))
+PY
+)" | grep -q '"item"' || echo "  WARNING: could not add $pkg"
+}
+ensure_ti ti_abusech-soc ti_abusech ABUSECH_AUTH_KEY '
+on = ["url", "malware", "threatfox", "sslblacklist", "malwarebazaar"]
+streams = {f"ti_abusech.{s}": {"enabled": True} for s in on}
+streams.update({f"ti_abusech.{s}": {"enabled": False} for s in ["ja3_fingerprints", "yaraify"]})
+inputs = {"ti_abusech-cel": {"enabled": True, "vars": {"auth_key": key}, "streams": streams}}'
+ensure_ti ti_otx-soc ti_otx OTX_API_KEY '
+inputs = {"ti_otx-cel": {"enabled": True, "streams": {"ti_otx.pulses_subscribed": {"enabled": True,
+              "vars": {"api_key": key, "interval": "1h"}}}},
+          "ti_otx-httpjson": {"enabled": False}}'
+
+# Data views (Discover) - one per data source
+ensure_data_view() {  # ensure_data_view <id> <name> <pattern>
+  kb GET "/api/data_views/data_view/$1" | grep -q '"data_view"' && return 0
+  echo "Creating data view: $2"
+  kb POST /api/data_views/data_view "{\"data_view\":{\"id\":\"$1\",\"name\":\"$2\",\"title\":\"$3\",\"timeFieldName\":\"@timestamp\"}}" >/dev/null
+}
+ensure_data_view soc-pfsense  "pfSense"                 "logs-pfsense.log-*"
+ensure_data_view soc-netflow  "NetFlow"                 "logs-netflow.pfsense-*"
+ensure_data_view soc-stack    "Stack messages"          "logs-stack.syslog-*"
+ensure_data_view soc-network  "Network devices"         "logs-network.syslog-*"
+ensure_data_view soc-windows  "Windows endpoints"       "logs-windows.*,logs-system.security-*,logs-system.system-*,logs-system.application-*"
+ensure_data_view soc-linux    "Linux / macOS endpoints" "logs-system.auth-*,logs-system.syslog-*"
+ensure_data_view soc-web      "Web server"              "logs-apache.access-*"
+# Web host logs: keep the raw request URL when the Apache pipeline cannot parse it
+# (attack payloads such as ${jndi:...} are often invalid URLs and would be lost),
+# and take the website (url.domain) from the file name of fetch_webhost_logs.sh.
+# logs-apache.access@custom is the official hook called by the Apache integration pipeline.
+ES="https://localhost:$(grep -s '^ES_PORT=' .env | cut -d= -f2- || echo 9200)"
+curl -s --cacert data/certs/ca/ca.crt -u "elastic:${ELASTIC_PASSWORD}" -H 'Content-Type: application/json' \
+  -X PUT "$ES/_ingest/pipeline/logs-apache.access@custom" -d '{
+  "description": "SOC: keep the raw request URL when uri_parts fails - managed by kibana_setup.sh",
+  "processors": [
+    {"grok": {
+      "if": "ctx.url?.original == null && ctx.event?.original != null",
+      "field": "event.original",
+      "patterns": ["\\] \"%{WORD} %{NOTSPACE:url.original}( HTTP/%{NUMBER})?\""],
+      "ignore_failure": true}},
+    {"grok": {
+      "description": "domain from the file name written by fetch_webhost_logs.sh: webhost_<account>__<domain>__<date>.log",
+      "if": "ctx.url?.domain == null",
+      "field": "log.file.path",
+      "patterns": ["webhost_%{DATA:labels.webhost_account}__%{DATA:url.domain}__"],
+      "ignore_missing": true, "ignore_failure": true}}]}' | grep -q acknowledged || echo "WARNING: could not create pipeline logs-apache.access@custom"
+
+echo "Kibana setup OK"
