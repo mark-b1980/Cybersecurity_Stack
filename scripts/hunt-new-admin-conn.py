@@ -15,7 +15,7 @@ Noise control:
   - Established services are skipped: a destination + port already used by >= SERVICE_MIN_SOURCES
     different sources (file server on SMB, terminal server on RDP) - new clients using it are normal.
   - Ignored sources: EXCLUDED_HOSTS (elk/detection_rules/custom_vars.conf: pentest workstation,
-    stack host = GVM scans) and ADMIN_SOURCES (scripts/custom_vars.conf: admin PCs, RMM / backup server).
+    stack host = GVM scans) and ADMIN_SOURCES (same file: admin PCs, RMM / backup server).
   - Guest networks (GUEST_NETWORKS) are ignored. NetFlow: only flows with >= MIN_BYTES (real sessions,
     not blocked attempts / scans - scans are covered by the rule "Internal port scan").
 
@@ -127,7 +127,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="print findings, do not alert or save state")
     a = ap.parse_args()
-    hunt_conf = os.path.join(HERE, "custom_vars.conf")
+    hunt_conf = os.path.join(ELK, "detection_rules", "custom_vars.conf")
     ignored = set(read_conf(os.path.join(ELK, "detection_rules", "custom_vars.conf"), "EXCLUDED_HOSTS")
                   + read_conf(hunt_conf, "ADMIN_SOURCES") + [env("ELASTIC_IP")])
     guests = [ipaddress.ip_network(n, strict=False) for n in read_conf(hunt_conf, "GUEST_NETWORKS")]

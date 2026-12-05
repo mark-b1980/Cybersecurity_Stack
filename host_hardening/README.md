@@ -30,4 +30,4 @@ Nobody can log in via SSH with a password alone: login requires the **SSH key AN
 
 ## Daily check
 
-`check_ssh_mfa.sh` runs daily at 08:00 as root (cron file `script_samples/crontab.sample`). If SSH MFA is not active, it sends a message to the stack syslog port 5142 → **high alert** "SOC - Stack message received" in Kibana. Run it manually: `sudo ./host_hardening/check_ssh_mfa.sh`.
+`scripts/check_ssh_mfa.sh` runs daily at 03:00 with all scripts in `scripts/` (no root needed – it reads the SSH and PAM configuration files). If SSH MFA is not active, it sends a message to the stack syslog port 5142 → **high alert** "SOC - Stack message received" in Kibana. Run it manually: `scripts/check_ssh_mfa.sh`.

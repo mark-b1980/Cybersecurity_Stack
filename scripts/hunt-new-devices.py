@@ -11,7 +11,7 @@ Reports (message to the stack syslog port 5142 -> high alert "SOC - Stack messag
   - known MAC on a new interface / network (e.g. a client in the server VLAN)
   - new active internal IP that never got a DHCP lease (manually configured device)
 
-Guest networks (GUEST_NETWORKS in scripts/custom_vars.conf, asked by elk/initial_setup.sh) are ignored.
+Guest networks (GUEST_NETWORKS in elk/detection_rules/custom_vars.conf, asked by elk/initial_setup.sh) are ignored.
 First run: learns all devices of the last 7 days (baseline), no alerts.
 State: elk/data/hunts/new-devices/state.json - delete it to re-learn.
 Usage: scripts/hunt-new-devices.py [--dry-run]     (runs daily at 03:00 with all scripts in scripts/)
@@ -42,7 +42,7 @@ def env(key, default=""):
 
 
 def hunt_conf(key):
-    path = os.path.join(HERE, "custom_vars.conf")
+    path = os.path.join(ELK, "detection_rules", "custom_vars.conf")
     if not os.path.exists(path):
         return []
     for line in open(path):
