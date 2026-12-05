@@ -3,6 +3,39 @@
  - Setup requires at least 3 data-disks in a RAID5 (RAIDZ1) confuguration and at least 1 system-drive.
  - Optionally a hotspare-drive in the same size as the data-disks.
 
+## Contents
+
+- [1. Setup the server](#1-setup-the-server)
+- [2. Setup user and truenas_admin](#2-setup-user-and-truenas_admin)
+- [3. Run deploy script](#3-run-deploy-script)
+- [Manual creation steps](#manual-creation-steps)
+  - [1. Creating the pool](#1-creating-the-pool)
+  - [2. Saving the encryption key](#2-saving-the-encryption-key)
+  - [3. Basic system settings](#3-basic-system-settings)
+  - [4. Creating the datasets](#4-creating-the-datasets)
+  - [5. Setting permissions for UrBackup](#5-setting-permissions-for-urbackup)
+  - [6. Creating the snapshot task (ransomware protection)](#6-creating-the-snapshot-task-ransomware-protection)
+  - [7. Checking the scrub schedule](#7-checking-the-scrub-schedule)
+  - [8. Enabling apps](#8-enabling-apps)
+  - [9. Deploying UrBackup](#9-deploying-urbackup)
+  - [10. Configuring UrBackup](#10-configuring-urbackup)
+  - [11. Hardening](#11-hardening)
+  - [12. Offsite copy](#12-offsite-copy)
+  - [13. Exporting the configuration](#13-exporting-the-configuration)
+  - [14. Testing the restore](#14-testing-the-restore)
+  - [15. HTTPS certificate from the pfSense internal CA](#15-https-certificate-from-the-pfsense-internal-ca)
+- [Fileserver pool (optional)](#fileserver-pool-optional)
+  - [F1. Creating the pool (once)](#f1-creating-the-pool-once)
+  - [F2. Planning the shares](#f2-planning-the-shares)
+  - [F3. Creating the dataset](#f3-creating-the-dataset)
+  - [F4. Creating the user](#f4-creating-the-user)
+  - [F5. Setting permissions](#f5-setting-permissions)
+  - [F6. Creating the snapshot task](#f6-creating-the-snapshot-task)
+  - [F7. Creating the SMB share](#f7-creating-the-smb-share)
+  - [F8. Off-site replication](#f8-off-site-replication)
+  - [F9. Hardening (once)](#f9-hardening-once)
+  - [F10. Restoring](#f10-restoring)
+
 ## 1. Setup the server
 
  - Download TrueNAS community edition: https://www.truenas.com/download/
@@ -344,6 +377,69 @@ Scrubs are configured per pool on the storage page, and there is no S.M.A.R.T. t
  - Restore a single file from UrBackup
  - Restore one PC image to a spare drive using the UrBackup restore ISO
  - Repeat the restore test quarterly
+
+### 15. HTTPS certificate from the pfSense internal CA
+
+Replaces the self-signed `truenas_default` certificate, so the browser no longer shows a warning. Requires the internal CA on pfSense (`pfsense/README.md` section 8) and a DNS record for the TrueNAS, e.g. `backup-<client>.int.client.de` (pfSense `Services` → `DNS Resolver` → `Host Overrides`).
+
+ - Create the certificate signing request (CSR) - the private key stays on TrueNAS:
+   - Click on `Credentials` → `Certificates`
+   - In the box `Certificate Signing Requests` click on `Add`
+     - Identifier and Type:
+       - Name: `backup-<client>`
+       - Type: Certificate Signing Request
+       - Profile: HTTPS RSA Certificate
+     - Certificate Options:
+       - Key Type: RSA
+       - Key Length: 2048
+       - Digest Algorithm: SHA256
+     - Certificate Subject:
+       - Country, State, Locality, Organization: client data
+       - Email: your monitoring mailbox
+       - Common Name: `backup-<client>.int.client.de`
+       - Subject Alternate Names: `backup-<client>.int.client.de` (press Enter), the IP of the TrueNAS (press Enter)
+     - Extra Constraints: leave as is
+     - Confirm Options: Save
+ - Copy the CSR:
+   - In the box `Certificate Signing Requests` click on the CSR → `Edit` → `View/Download Certificate`
+   - Copy the text (clipboard icon), including `-----BEGIN CERTIFICATE REQUEST-----` and `-----END CERTIFICATE REQUEST-----`
+ - Sign it on pfSense:
+   - `System` → `Cert. Manager` → `Certificates` → `Add/Sign`
+     - Method: Sign a Certificate Signing Request
+     - Descriptive name: `backup-<client>.int.client.de`
+     - Certificate authority: `<Client> Internal CA`
+     - CSR data: paste the CSR
+     - Certificate Type: Server Certificate
+     - Lifetime: 398
+     - Digest Algorithm: sha256
+     - Alternative Names: the FQDN and the IP again
+     - Save
+   - In the row of the new certificate click on `Export Certificate` and open the `.crt` file in a text editor
+ - Import the signed certificate into TrueNAS:
+   - Click on `Credentials` → `Certificates`
+   - In the box `Certificates` click on `Import` (older versions: `Add` → Type: Import Certificate)
+     - Name: `backup-<client>-https`
+     - CSR exists on this system: On → select the CSR `backup-<client>`
+     - Certificate: paste the content of the `.crt` file, followed by the CA certificate (`<Client>_Internal_CA.crt`) so TrueNAS sends the full chain
+     - Private Key: if the field is shown, paste the key from the CSR (`Certificate Signing Requests` → CSR → `Edit` → `View/Download Key`) - never copy it anywhere else
+     - Passphrase: leave empty (the key is not encrypted)
+     - Save
+ - Optionally trust the CA on TrueNAS itself (needed only if TrueNAS has to connect to other internal TLS services, e.g. LDAPS):
+   - In the box `Certificate Authorities` click on `Add`
+     - Type: Import CA
+     - Add To Trusted Store: On
+     - Certificate: paste `<Client>_Internal_CA.crt`, no private key
+     - Save
+ - Activate the certificate for the Web UI:
+   - Keep a second session open (console or SSH) in case the Web UI does not come back
+   - Click on `System` → `General Settings`
+   - In the box `GUI` click on `Settings`
+     - GUI SSL Certificate: `backup-<client>-https`
+     - Web Interface HTTP -> HTTPS Redirect: On
+     - HTTPS Protocols: TLSv1.2, TLSv1.3
+     - Save - the Web UI restarts
+   - Open `https://backup-<client>.int.client.de` - the browser must show the connection as secure (requires the CA on the admin PC, `pfsense/README.md` section 8.6)
+ - Renewal: the certificate is valid for 398 days. pfSense mails before it expires (`pfsense/README.md` section 8.7). Then create a new CSR, sign it, import it and select it as `GUI SSL Certificate`, delete the old certificate and CSR afterwards.
 
 ---
 

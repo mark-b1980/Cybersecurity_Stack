@@ -36,6 +36,10 @@ If the host supports it, restrict the key on the server side (`~/.ssh/authorized
 
 s`: `restrict,from="<stack host IP>"`).
 
+## Contents
+
+- [heartbeat.sh – sign of life to the SOC](#heartbeatsh--sign-of-life-to-the-soc)
+
 ## heartbeat.sh – sign of life to the SOC
 
 The SOC runs a **push monitor** ("dead man's switch") per client – recommended: self-hosted [Healthchecks](https://github.com/healthchecks/healthchecks), alternatively Uptime Kuma push monitors. Each client host pings it every hour:

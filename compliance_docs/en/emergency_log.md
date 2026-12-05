@@ -13,6 +13,14 @@
 
 ---
 
+## Contents
+
+- [1 Emergency Details](#1-emergency-details)
+- [2 Affected Systems and Data](#2-affected-systems-and-data)
+- [3 Chronology](#3-chronology)
+- [4 Notifications and Reports](#4-notifications-and-reports)
+- [5 Closure](#5-closure)
+
 ## 1 Emergency Details
 
 | Item | Value |

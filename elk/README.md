@@ -2,6 +2,17 @@
 
 Elasticsearch, Kibana, Fleet Server, Logstash, Filebeat and Metricbeat as Docker Compose stack.
 
+## Contents
+
+- [0. Deployment playbook (new client site)](#0-deployment-playbook-new-client-site)
+- [1. Folder layout – all data in `elk/data/`](#1-folder-layout--all-data-in-elkdata)
+- [2. Logging sources](#2-logging-sources)
+- [3. Backup – daily snapshots](#3-backup--daily-snapshots)
+- [4. Restore](#4-restore)
+- [6. Endpoint enrollment (Elastic Agent)](#6-endpoint-enrollment-elastic-agent)
+- [7. Detection rules](#7-detection-rules)
+- [5. Scripts](#5-scripts)
+
 ## 0. Deployment playbook (new client site)
 
 Work through these steps in order. Everything that can be automated runs in the scripts – the remaining manual steps are listed here with a link to the details.
@@ -425,7 +436,7 @@ Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShel
 
 1. Kibana -> `Security` -> `Alerts` -> group by `Rule name` – which rules create most alerts?
 2. For each noisy rule decide:
-   - **false positive for one host / user / process** → add an **exception** on the rule (Alerts -> alert -> `Add rule exception`). Exceptions are kept on rule updates and restarts.
+   - **false positive for one host / user / process** → add an **exception** on the rule (Alerts -> alert -> `Add rule exception`). Exceptions are kept on rule updates and restarts – also on own rules (`detection_rules.sh` carries them over on re-import); a `hard_reset.sh` deletes them, so permanent site exclusions belong in `custom_vars.conf` (see [ADMIN_HANDBOOK 6.4](../ADMIN_HANDBOOK.md#64-excluding-ips-hosts-and-other-false-positives)).
    - **rule is useless at this client** → add the exact rule name to `detection_rules/disabled_rules.conf` and run `./detection_rules.sh`. Do **not** only disable it in the UI – the next restart would enable it again.
 3. Document the decisions (date, reason) as comments in `disabled_rules.conf`.
 

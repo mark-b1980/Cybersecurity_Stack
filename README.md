@@ -1,5 +1,7 @@
 # Cybersecurity stack
 
+**Operating a site:** see the [Admin Handbook](ADMIN_HANDBOOK.md) – daily tasks, alert handling, common procedures, troubleshooting.
+
 ## 1. Overview
 
  - **GVM**  

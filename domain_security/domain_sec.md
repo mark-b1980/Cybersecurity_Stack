@@ -6,6 +6,15 @@ Examples use `pentest-experts.com`.
 
 ---
 
+## Contents
+
+- [1 Why It Matters](#1-why-it-matters)
+- [2 Registrar Account and Ownership](#2-registrar-account-and-ownership)
+- [3 DNSSEC](#3-dnssec)
+- [4 CAA](#4-caa)
+- [5 HSTS](#5-hsts)
+- [6 Checklist](#6-checklist)
+
 ## 1 Why It Matters
 
 A hijacked or expired domain is often worse than a hacked website: website **and** email stop working or are taken over by a third party, who can then receive password-reset mails for every account registered with the domain.

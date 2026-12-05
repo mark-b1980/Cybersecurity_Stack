@@ -6,6 +6,18 @@ Examples use `pentest-experts.com` and documentation addresses (`192.0.2.0/24`).
 
 ---
 
+## Contents
+
+- [1 The Problem](#1-the-problem)
+- [2 SPF – Which servers may send?](#2-spf--which-servers-may-send)
+- [3 DKIM – Is the message genuine and unaltered?](#3-dkim--is-the-message-genuine-and-unaltered)
+- [4 DMARC – What happens if the check fails?](#4-dmarc--what-happens-if-the-check-fails)
+- [5 MTA-STS and TLS-RPT – Encrypted delivery to the client](#5-mta-sts-and-tls-rpt--encrypted-delivery-to-the-client)
+- [6 Domains Not Used for Email](#6-domains-not-used-for-email)
+- [7 Inbound Protection](#7-inbound-protection)
+- [8 Verification](#8-verification)
+- [9 Checklist](#9-checklist)
+
 ## 1 The Problem
 
 Every email has two sender addresses, and SMTP verifies neither:

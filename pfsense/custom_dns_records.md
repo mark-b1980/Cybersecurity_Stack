@@ -12,6 +12,12 @@ Internal names (servers, printers, clients) are served by the pfSense DNS Resolv
 
 ---
 
+## Contents
+
+- [1. Host Overrides (static records in the UI)](#1-host-overrides-static-records-in-the-ui)
+- [2. Dynamic records from DHCP leases](#2-dynamic-records-from-dhcp-leases)
+- [3. DHCP static mappings](#3-dhcp-static-mappings)
+
 ## 1. Host Overrides (static records in the UI)
 
 `Services` -> `DNS Resolver` -> `General Settings` -> scroll down to **`Host Overrides`** -> **`Add`**

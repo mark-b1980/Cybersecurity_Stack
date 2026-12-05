@@ -1,5 +1,17 @@
 # PfSense configuration outline
 
+## Contents
+
+- [1. System basics & aliases](#1-system-basics--aliases)
+- [2. Suricata](#2-suricata)
+- [3. pfBlockerNG setup](#3-pfblockerng-setup)
+- [4. WireGuard VPN (admin access + home office)](#4-wireguard-vpn-admin-access--home-office)
+- [5. Firewall rules minimum baseline](#5-firewall-rules-minimum-baseline)
+- [Firewall Rules – Baseline](#firewall-rules--baseline)
+- [6. Logging & monitoring](#6-logging--monitoring)
+- [7. Hardening & maintenance](#7-hardening--maintenance)
+- [8. Internal CA (certificates for internal services)](#8-internal-ca-certificates-for-internal-services)
+
 ## 1. System basics & aliases
 
 **Disable hardware checksum offload:**

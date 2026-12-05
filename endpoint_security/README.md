@@ -1,5 +1,17 @@
 # Endpoint hardening
 
+## Contents
+
+- [Linux](#linux)
+  - [/etc/fstab - hardening mounts](#etcfstab---hardening-mounts)
+  - [fapolicyd](#fapolicyd)
+  - [AppAmor / SELinux](#appamor--selinux)
+- [Mac](#mac)
+- [Windows](#windows)
+  - [AppLocker](#applocker)
+  - [ASR - Attack Surface Reduction](#asr---attack-surface-reduction)
+  - [Sysmon](#sysmon)
+
 ## Linux
 
 ### /etc/fstab - hardening mounts

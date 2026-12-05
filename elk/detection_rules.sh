@@ -105,6 +105,23 @@ if [[ -e "${files[0]}" ]]; then
   echo "Importing custom rules: ${files[*]##*/}"
   python3 "$CONF/render_custom.py" "$CONF/custom_vars.conf" "$(grep -s '^ELASTIC_IP=' .env | cut -d= -f2-)" \
     "${files[@]}" > /tmp/custom_rules.$$.ndjson
+  # Keep rule exceptions added in Kibana: the overwrite import would detach them, so copy
+  # the current exceptions_list of each existing rule into the import file.
+  EP="$ELASTIC_PASSWORD" KB="$KB" python3 - /tmp/custom_rules.$$.ndjson <<'PY'
+import json, sys, os, base64, urllib.request, urllib.error
+h = {'Authorization': 'Basic ' + base64.b64encode(('elastic:' + os.environ['EP']).encode()).decode(),
+     'elastic-api-version': '2023-10-31'}
+rules = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+for r in rules:
+    try:
+        cur = json.load(urllib.request.urlopen(urllib.request.Request(
+            os.environ['KB'] + '/api/detection_engine/rules?rule_id=' + r['rule_id'], headers=h)))
+        if cur.get('exceptions_list'):
+            r['exceptions_list'] = cur['exceptions_list']
+    except urllib.error.HTTPError:
+        pass                                   # new rule - nothing to keep
+open(sys.argv[1], 'w').write(''.join(json.dumps(r) + '\n' for r in rules))
+PY
   # Delete own rules (tag "SOC Custom") that are no longer in the repository
   EP="$ELASTIC_PASSWORD" KB="$KB" python3 - /tmp/custom_rules.$$.ndjson <<'PY' | while read -r old; do echo "Deleting removed custom rule: $old"; kb DELETE "/api/detection_engine/rules?rule_id=$old" >/dev/null; done
 import json,sys,os,base64,urllib.request
