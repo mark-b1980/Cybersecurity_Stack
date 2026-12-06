@@ -1,0 +1,20 @@
+# Site settings for the endpoint enrollment bundle (build_bundle.sh).
+# TEMPLATE: copy to enrollment/site/enroll.conf (git-ignored, kept on updates) and adjust.
+# Put the site's CA certificates (e.g. the pfSense CA: System > Certificates > Authorities >
+# export "CA cert") as *.crt into enrollment/site/ca/ - every enrolled host trusts them.
+# Apply: ../update_stack.sh, or enrollment/build_bundle.sh (hosts pick it up at their next run).
+
+# Components installed on every host (remove one to skip it at this site).
+# elastic = Elastic Agent, velociraptor, glpi = GLPI Agent, sysmon, hardening (Windows: ASR +
+# additional_hardening.ps1), baseline (soc-baseline-*: screen lock, passwords, BitLocker, USB logging)
+COMPONENTS=elastic velociraptor glpi sysmon hardening baseline
+
+# Microsoft Defender ASR rules: Audit (start here, check events 1122 for 2-4 weeks) | Enforce | Disable
+ASR_MODE=Audit
+
+# Linux: Sysmon for Linux needs the Microsoft package repository (yes | no)
+SYSMON_LINUX=yes
+
+# Sites WITHOUT Active Directory only: the documented LAPS exception for all PCs of this site
+# (CLIENT_ENROLLMENT_HANDBOOK.md 6), e.g. "2026-12-06 J. Doe: no AD, unique local admin password per PC in Vaultwarden"
+LAPS_EXCEPTION=
