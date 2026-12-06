@@ -3,9 +3,9 @@
 # agent_enrollment.sh - enrollment scripts for the Elastic Agent on Windows,
 # Linux and macOS hosts (policies from kibana_setup.sh).
 #
-# Usage: ./agent_enrollment.sh            -> (re)write the enrollment scripts to
+# Usage: lib/agent_enrollment.sh            -> (re)write the enrollment scripts to
 #                                            data/enrollment/ (run by restart.sh)
-#        ./agent_enrollment.sh windows    -> print one script to the terminal
+#        lib/agent_enrollment.sh windows    -> print one script to the terminal
 #                                            (windows | linux | macos)
 #
 # data/enrollment/enroll-windows.ps1   PowerShell as administrator:
@@ -18,12 +18,12 @@
 # (new CA, new tokens) always use the new files.
 # ---------------------------------------------------------------
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # component folder (this script is in lib/)
 cd "$SCRIPT_DIR"
 
 env_get() { grep -s "^$1=" .env | cut -d= -f2-; }
 ELASTIC_PASSWORD="$(env_get ELASTIC_PASSWORD)"
-VERSION="$(env_get STACK_VERSION)"
+VERSION="$(grep -s "^STACK_VERSION=" version.conf | cut -d= -f2-)"
 FLEET_URL="https://$(env_get ELASTIC_IP):8220"
 KB="http://localhost:$(env_get KIBANA_PORT)"
 CA_PEM="$(cat data/certs/ca/ca.crt)"

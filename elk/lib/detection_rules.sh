@@ -7,10 +7,11 @@
 # Config (per client, see README "Detection rules"):
 #   detection_rules/enabled_tags.conf    data sources whose rules are enabled
 #   detection_rules/disabled_rules.conf  rule names that always stay disabled
+#   detection_rules/disabled_rules.site.conf  same, for this client only (git-ignored)
 #   detection_rules/custom/*.ndjson      own rules (Kibana rule export format)
 # ---------------------------------------------------------------
 set -uo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # component folder (this script is in lib/)
 cd "$SCRIPT_DIR"
 
 ELASTIC_PASSWORD="$(grep -s '^ELASTIC_PASSWORD=' .env | cut -d= -f2-)"
@@ -71,7 +72,7 @@ done
 status=$(kb GET /api/detection_engine/rules/prepackaged/_status)
 MIN_PREBUILT=500   # plausibility check - Elastic ships ~2000+ rules, the exact number changes with every release
 if (( $(count rules_installed <<<"$status") < MIN_PREBUILT || $(count rules_not_installed <<<"$status") > 0 )); then
-  echo "ERROR: prebuilt rules not (fully) installed (expected at least $MIN_PREBUILT): $status - run ./detection_rules.sh again"
+  echo "ERROR: prebuilt rules not (fully) installed (expected at least $MIN_PREBUILT): $status - run ./restart.sh again"
 fi
 
 # 2. Enable the baseline: per data source, severity medium+, no building-block rules
@@ -91,20 +92,85 @@ fi
 while IFS= read -r name; do
   echo "Disabling (tuned out): $name"
   bulk disable "alert.attributes.name:\"$name\" AND alert.attributes.enabled:true"
-done < <(conf_lines "$CONF/disabled_rules.conf")
+done < <(conf_lines "$CONF/disabled_rules.conf"; conf_lines "$CONF/disabled_rules.site.conf")
 
 # 4. Import own rules (overwrite = the repository version wins).
-#    {{NAME}} placeholders are filled from custom_vars.conf by render_custom.py.
+#    {{NAME}} placeholders are filled from custom_vars.conf (below).
 if [[ ! -f "$CONF/custom_vars.conf" ]]; then
   cp "$CONF/custom_vars.conf.sample" "$CONF/custom_vars.conf"
   echo "WARNING: $CONF/custom_vars.conf was missing - created from the template. Set DNS_SERVERS"
-  echo "         (pfSense IP of every network) and EXCLUDED_HOSTS there, then run ./detection_rules.sh again."
+  echo "         (pfSense IP of every network) and EXCLUDED_HOSTS there, then run ./restart.sh again."
 fi
 files=("$CONF"/custom/*.ndjson)
 if [[ -e "${files[0]}" ]]; then
   echo "Importing custom rules: ${files[*]##*/}"
-  python3 "$CONF/render_custom.py" "$CONF/custom_vars.conf" "$(grep -s '^ELASTIC_IP=' .env | cut -d= -f2-)" \
-    "${files[@]}" > /tmp/custom_rules.$$.ndjson
+  # Fill the {{NAME}} placeholders with the values of custom_vars.conf:
+  #   {{NAME}} KQL list (a or b), empty -> (0.0.0.0) · {{NAME:esql}} ES|QL IPs TO_IP("a") · {{NAME:esqlstr}} ES|QL strings "a"
+  #   {{NAME:raw}} as is · computed: WORK_HOURS_ESQL (inside work hours, local time - recomputed on every run
+  #   for summer / winter time), TZ_OFFSET_MIN. The stack IP is added to EXCLUDED_HOSTS.
+  #   Values in REQUIRED have no default: a rule using one of them is skipped with a warning while it is empty.
+  python3 - "$CONF/custom_vars.conf" "$(grep -s '^ELASTIC_IP=' .env | cut -d= -f2-)" "${files[@]}" \
+    > /tmp/custom_rules.$$.ndjson <<'PY'
+import re, sys, subprocess
+
+conf, extra_excl, files = sys.argv[1], sys.argv[2], sys.argv[3:]   # custom_vars.conf, stack IP, rule files
+v = {}
+for line in open(conf):
+    line = line.split('#', 1)[0].strip()
+    if '=' in line:
+        k, val = line.split('=', 1)
+        v[k.strip()] = val.strip()
+v['EXCLUDED_HOSTS'] = (v.get('EXCLUDED_HOSTS', '') + ' ' + extra_excl).strip()
+# Values without a default: a rule that uses one of them is NOT loaded while it is empty
+# (warning instead of a guessed value). Asked by initial_setup.sh.
+REQUIRED = {'HOME_COUNTRIES': 'ISO country codes of the site, e.g. HOME_COUNTRIES=AT DE'}
+v['HOME_COUNTRIES'] = v.get('HOME_COUNTRIES', '').upper()
+
+# Work hours -> ES|QL condition on local time (lt = @timestamp + offset)
+off = subprocess.run(['date', '+%z'], env={'TZ': v.get('TIMEZONE', 'Europe/Vienna')},
+                     capture_output=True, text=True).stdout.strip()          # +0100
+off_min = (1 if off[0] == '+' else -1) * (int(off[1:3]) * 60 + int(off[3:5]))
+v['TZ_OFFSET_MIN'] = str(off_min)
+days = v.get('WORK_DAYS', 'Mon-Fri')
+names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+if days.lower() == 'none':
+    v['WORK_HOURS_ESQL'] = 'true'          # 24/7: never "off hours"
+else:
+    a, _, b = days.lower().partition('-')
+    d = list(range(names.index(a[:3]) + 1, names.index((b or a)[:3]) + 2))
+    m = lambda t: int(t.split(':')[0]) * 60 + int(t.split(':')[1])
+    v['WORK_HOURS_ESQL'] = (f"(DATE_EXTRACT(\\\"DAY_OF_WEEK\\\", lt) IN ({', '.join(map(str, d))}) AND "
+        f"DATE_EXTRACT(\\\"HOUR_OF_DAY\\\", lt) * 60 + DATE_EXTRACT(\\\"MINUTE_OF_HOUR\\\", lt) >= {m(v.get('WORK_START', '06:00'))} AND "
+        f"DATE_EXTRACT(\\\"HOUR_OF_DAY\\\", lt) * 60 + DATE_EXTRACT(\\\"MINUTE_OF_HOUR\\\", lt) < {m(v.get('WORK_END', '20:00'))})")
+
+def sub(mo):
+    name, fmt = mo.group(1), mo.group(2) or ''
+    if name not in v:
+        sys.stderr.write(f'ERROR: placeholder {{{{{name}}}}} not defined in {conf}\n')
+        return mo.group(0)
+    items = v[name].split()
+    if fmt == ':raw' or name in ('WORK_HOURS_ESQL', 'TZ_OFFSET_MIN'):
+        return v[name]
+    if fmt == ':esql':
+        return ', '.join(f'TO_IP(\\"{i}\\")' for i in items or ['0.0.0.0'])
+    if fmt == ':esqlstr':
+        return ', '.join(f'\\"{i}\\"' for i in items or ['-'])
+    return '(' + ' or '.join(items or ['0.0.0.0']) + ')'
+
+PH = re.compile(r'\{\{([A-Z_]+)(:[a-z]+)?\}\}')
+for f in files:
+    for line in open(f):
+        if not line.strip():
+            continue
+        missing = [n for n in REQUIRED if not v.get(n, '').strip() and n in {m.group(1) for m in PH.finditer(line)}]
+        if missing:
+            rid = re.search(r'"rule_id":\s*"([^"]+)"', line)
+            for n in missing:
+                sys.stderr.write(f'WARNING: {n} is not set - rule {rid.group(1) if rid else "?"} is not loaded. '
+                                 f'Set it in detection_rules/custom_vars.conf ({REQUIRED[n]}), then ./restart.sh (elk)\n')
+            continue
+        sys.stdout.write(PH.sub(sub, line))
+PY
   # Keep rule exceptions added in Kibana: the overwrite import would detach them, so copy
   # the current exceptions_list of each existing rule into the import file.
   EP="$ELASTIC_PASSWORD" KB="$KB" python3 - /tmp/custom_rules.$$.ndjson <<'PY'
@@ -143,5 +209,5 @@ MIN_ENABLED=100    # plausibility check for the baseline (~280 with the default 
 if [[ "$enabled" =~ ^[0-9]+$ ]] && (( enabled >= MIN_ENABLED )); then
   echo "Detection rules OK - ${enabled} rules enabled"
 else
-  echo "ERROR: only '${enabled}' rules enabled (expected at least $MIN_ENABLED) - check the output above, run ./detection_rules.sh again"
+  echo "ERROR: only '${enabled}' rules enabled (expected at least $MIN_ENABLED) - check the output above, run ./restart.sh again"
 fi

@@ -14,7 +14,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-STACK_VERSION="9.5.7"   # check that ALL images exist: docker manifest inspect docker.elastic.co/beats/filebeat:<version>
+set -a; . ./version.conf; set +a     # STACK_VERSION (pinned in git, lib/update_version.sh)
 
 if [[ -f .env ]]; then
   echo "ERROR: .env already exists - ELK is set up. Use ./restart.sh to start it,"
@@ -35,13 +35,23 @@ if (( $(cat /proc/sys/vm/max_map_count) < 262144 )); then
 fi
 
 # Optional threat intel API keys (free accounts, one key per SOC is enough - README 7.2).
-# Press Enter to skip; add them later to .env and run ./kibana_setup.sh && ./detection_rules.sh
+# Press Enter to skip; add them later to .env and run ./restart.sh
 ABUSECH_AUTH_KEY="${ABUSECH_AUTH_KEY:-}"; OTX_API_KEY="${OTX_API_KEY:-}"
 if [[ -t 0 ]]; then
   echo "Threat intelligence feeds (optional, Enter = skip):"
   [[ -n "$ABUSECH_AUTH_KEY" ]] || read -r -p "  abuse.ch Auth-Key (https://auth.abuse.ch): " ABUSECH_AUTH_KEY
   [[ -n "$OTX_API_KEY" ]]      || read -r -p "  AlienVault OTX API key (https://otx.alienvault.com -> Settings): " OTX_API_KEY
 fi
+
+# How long logs and metrics are kept (elk/.env LOG_RETENTION_DAYS, change later + ./restart.sh)
+LOG_RETENTION_DAYS="${LOG_RETENTION_DAYS:-}"
+if [[ -t 0 && -z "$LOG_RETENTION_DAYS" ]]; then
+  echo "Log retention: logs and metrics are deleted automatically after this many days."
+  echo "  More days = more disk (README 1). The privacy notice must state the same period."
+  read -r -p "  Retention in days [90]: " LOG_RETENTION_DAYS
+fi
+LOG_RETENTION_DAYS="${LOG_RETENTION_DAYS:-90}"
+[[ "$LOG_RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: retention must be a number of days"; exit 1; }
 
 # Site settings for detection rules AND hunt scripts: one git-ignored file
 # detection_rules/custom_vars.conf (template custom_vars.conf.sample). Existing values are
@@ -86,6 +96,18 @@ if [[ -t 0 ]]; then
   echo "  Guest / visitor networks (CIDR, e.g. 192.168.50.0/24) - ignored by the device and admin-connection hunts."
   echo "  The Wi-Fi name (SSID) is not in the logs - use the subnet of the guest Wi-Fi."
   ask_ips GUEST_NETWORKS "Guest networks (space-separated, Enter = none)" ""
+  # Home countries: VPN logins from any other country raise a high alert (no default - must be entered)
+  cur="$(grep -s '^HOME_COUNTRIES=' "$RULE_CONF" | cut -d= -f2- | sed 's/#.*//' | xargs)"
+  echo "  Country code(s) of this site (ISO, e.g. AT, DE, CH, CZ - several: AT DE)."
+  echo "  Every VPN login from another country raises a high alert."
+  while true; do
+    read -r -p "  Home countries${cur:+ [$cur]}: " ans
+    ans="$(echo "${ans:-$cur}" | tr '[:lower:],' '[:upper:] ' | xargs)"
+    [[ "$ans" =~ ^[A-Z]{2}( [A-Z]{2})*$ ]] && break
+    echo "  Use two-letter country codes separated by spaces, e.g. AT or AT DE."
+  done
+  grep -q '^HOME_COUNTRIES=' "$RULE_CONF" || echo "HOME_COUNTRIES=" >> "$RULE_CONF"
+  sed -i "s|^HOME_COUNTRIES=.*|HOME_COUNTRIES=${ans}|" "$RULE_CONF"
 fi
 
 pw() { head -c 512 /dev/urandom | tr -dc A-Za-z0-9 | head -c "$1"; }
@@ -93,7 +115,6 @@ ELASTIC_PASSWORD="$(pw 24)"
 ELASTIC_IP="$(hostname -I | awk '{print $1}')"
 
 cat > .env <<EOF
-STACK_VERSION=${STACK_VERSION}
 CLUSTER_NAME=soc-$(hostname -s)
 LICENSE=basic
 ELASTIC_IP=${ELASTIC_IP}
@@ -107,6 +128,8 @@ ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
 KIBANA_PASSWORD=${ELASTIC_PASSWORD}
 # Kibana encryption key - keep it, otherwise saved secrets can't be decrypted after a restore
 ENCRYPTION_KEY=$(pw 48)
+# Days until logs and metrics are deleted (ILM policy soc-retention) - README 1.1; ./restart.sh applies changes
+LOG_RETENTION_DAYS=${LOG_RETENTION_DAYS}
 # Threat intel feeds (empty = disabled) - README 7.2
 ABUSECH_AUTH_KEY=${ABUSECH_AUTH_KEY}
 OTX_API_KEY=${OTX_API_KEY}
@@ -115,8 +138,8 @@ chmod 600 .env
 
 # Check that all images exist before starting
 if ! docker compose pull --quiet; then
-  echo "ERROR: could not pull the images for STACK_VERSION=${STACK_VERSION} - fix STACK_VERSION"
-  echo "       in this script, delete .env and run ./initial_setup.sh again"
+  echo "ERROR: could not pull the images for STACK_VERSION=${STACK_VERSION} (version.conf) - check the"
+  echo "       network / registry, then run ./initial_setup.sh again"
   rm -f .env
   exit 1
 fi

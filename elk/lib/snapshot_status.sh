@@ -6,7 +6,7 @@
 # Exit code 0 = OK, 1 = no successful snapshot within MAX_HOURS,
 # 2 = Elasticsearch not reachable. Usable from cron / monitoring.
 # ---------------------------------------------------------------
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # component folder (this script is in lib/)
 cd "$SCRIPT_DIR"
 
 MAX_HOURS=26

@@ -6,6 +6,7 @@ Elasticsearch, Kibana, Fleet Server, Logstash, Filebeat and Metricbeat as Docker
 
 - [0. Deployment playbook (new client site)](#0-deployment-playbook-new-client-site)
 - [1. Folder layout – all data in `elk/data/`](#1-folder-layout--all-data-in-elkdata)
+  - [1.1 Log retention](#11-log-retention)
 - [2. Logging sources](#2-logging-sources)
 - [3. Backup – daily snapshots](#3-backup--daily-snapshots)
 - [4. Restore](#4-restore)
@@ -20,17 +21,17 @@ Work through these steps in order. Everything that can be automated runs in the 
 | # | Step | How |
 |---|---|---|
 | 1 | Host prepared (Debian 13, Docker, ufw ports) – size it per [0.1](#01-host-sizing-single-host) | `sudo ./setup_on_debian_13.sh` (repo root), then SSH MFA: `sudo ./host_hardening/ssh_mfa.sh` ([guide](../host_hardening/README.md)) |
-| 2 | Install ELK, get the `elastic` password | `./initial_setup.sh` as the uid 1000 user (asks for the guest networks and the optional threat intel keys – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) → note the password, store `elk/.env` in the password manager |
-| 3 | Automatic Kibana configuration (runs in step 2 and on every `./restart.sh`) | `kibana_setup.sh`: integrations (system, windows, pfSense assets), agent policies, data views · `detection_rules.sh`: prebuilt + own rules ([7](#7-detection-rules)) |
+| 2 | Install ELK, get the `elastic` password | `./initial_setup.sh` as the uid 1000 user (asks for the log retention – [1.1](#11-log-retention), DNS servers, scanners, guest networks, the home countries for VPN logins and the optional threat intel keys – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) → note the password, store `elk/.env` in the password manager |
+| 3 | Automatic Kibana configuration (runs in step 2 and on every `./restart.sh`) | `lib/kibana_setup.sh`: integrations (system, windows, pfSense assets), agent policies, data views · `lib/detection_rules.sh`: prebuilt + own rules ([7](#7-detection-rules)) |
 | 4 | Log in to Kibana | `http://<ELK_IP>:5601`, user `elastic` |
 | 5 | pfSense sends logs, NetFlow | [2.3](#23-pfsense--step-by-step) a–g |
 | 6 | Access points / switches send logs | [2.5](#25-access-points-and-switches-port-5143--514) (Omada or Cisco) |
-| 7 | Stack scripts report errors | [2.4](#24-stack-messages-port-5142), cron file from `script_samples/crontab.sample` |
-| 8 | Enroll Windows / Linux / macOS hosts | [6](#6-endpoint-enrollment-elastic-agent) – scripts in `elk/data/enrollment/` (`enroll-windows.ps1`, `enroll-linux.sh`, `enroll-macos.sh`) |
+| 7 | Stack scripts report errors | [2.4](#24-stack-messages-port-5142); all scheduled jobs are installed by `setup_on_debian_13.sh` (`/etc/cron.d/soc-stack`) |
+| 8 | Enroll Windows / Linux / macOS hosts | all agents at once with the enrollment bundle: [CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md) (Elastic Agent alone: [6](#6-endpoint-enrollment-elastic-agent), scripts in `elk/data/enrollment/`) |
 | 9 | Check data arrives | [2.1](#21-overview) "Test whether data arrives", Kibana Discover with the data views |
-| 10 | Client-specific rule tuning (after 1–2 weeks) | [7](#7-detection-rules) – `detection_rules/disabled_rules.conf`, exceptions |
+| 10 | Client-specific rule tuning (after 1–2 weeks) | [7](#7-detection-rules) – `detection_rules/disabled_rules.site.conf`, exceptions |
 | 10b | Threat intel keys, web hosts | abuse.ch / OTX keys (asked by `initial_setup.sh`, else `.env` – [7.2](#72-threat-intelligence-abusech-alienvault-otx)) · `script_samples/webhosts.conf` ([2.1](#21-overview)) · `detection_rules/custom_vars.conf` (DNS servers, scanners, work hours – [7](#7-detection-rules)) |
-| 11 | Backup | UrBackup include/exclude ([3](#3-backup--daily-snapshots)), `./snapshot_status.sh` next day |
+| 11 | Backup | UrBackup include/exclude ([3](#3-backup--daily-snapshots)), `lib/snapshot_status.sh` next day |
 
 ### 0.1 Host sizing (single host)
 
@@ -82,6 +83,22 @@ Nothing under `data/live/` is needed for a restore: Elasticsearch data comes bac
 
 Also back up `elk/.env` (passwords, `ENCRYPTION_KEY` – without the same key Kibana can't decrypt its saved secrets after a restore). Keep a copy in the password manager as well. `data/` and `.env` are excluded from git.
 
+### 1.1 Log retention
+
+Logs and metrics are deleted automatically after **`LOG_RETENTION_DAYS`** days (`elk/.env`, default **90**). `initial_setup.sh` asks for the value; existing installs get `90` added by `restart.sh`.
+
+| What | Policy | Retention |
+|---|---|---|
+| All `logs-*` and `metrics-*` data streams (pfSense, endpoints, stack messages, network devices, web logs, GLPI, hunts …) | ILM `soc-retention` | `LOG_RETENTION_DAYS` |
+| NetFlow `logs-netflow.pfsense-default` (high volume) | ILM `netflow-30d` | 30 days |
+| Snapshots | SLM `daily-snapshots` | 7 days ([3](#3-backup--daily-snapshots)) |
+
+How it works: the `setup` container writes the ILM policy `soc-retention` (weekly rollover, delete `LOG_RETENTION_DAYS` days after the rollover – so a document lives up to about 7 days longer) and the component templates `logs@custom` / `metrics@custom`. These are part of every built-in and Fleet integration template and override the integration's own policy, so new integrations are covered without extra work. Existing indices are switched to the policy on every start.
+
+Change the period: set `LOG_RETENTION_DAYS` in `elk/.env`, then `./restart.sh`. A shorter period deletes older data within the next ILM run (about 10 minutes). Keep the period the same as in the client's privacy notice / record of processing activities (IT security policy 16.5). Never edit `logs@custom` / `metrics@custom` in Kibana – the setup container overwrites them.
+
+Check: Kibana -> `Stack Management` -> `Index Lifecycle Policies` -> `soc-retention`, or in Dev Tools `GET logs-*/_ilm/explain?only_managed=true&filter_path=indices.*.policy`.
+
 ## 2. Logging sources
 
 > **Rule for this repository:** every component of the stack that sends logs to ELK is documented in this section – port, data stream and step-by-step setup. Add new sources here when they are connected.
@@ -99,6 +116,11 @@ Also back up `elk/.env` (passwords, `ENCRYPTION_KEY` – without the same key Ki
 | – | **Web host access logs** `data/ingest/filebeat/webhost_*.log` – downloaded daily by `script_samples/fetch_webhost_logs.sh` (all domains of one or more hosting accounts, `webhosts.conf`; domain → `url.domain`) | `logs-apache.access-default` | Kibana **Apache integration** pipeline (Apache / Nginx combined format) + `logs-apache.access@custom` (keeps invalid attack URLs, sets `url.domain` from the file name) |
 | – | Other files dropped into `data/ingest/filebeat/*.log` | Filebeat default | – |
 | – | Files dropped into `data/ingest/logstash/` | `logs-ingest.file-default` | – |
+| – | **GLPI inventory** (computers, installed software) – daily export from the GLPI database by `scripts/glpi-siem-export.py`, see [2.7](#27-glpi-inventory-and-vulnerable-software) | `logs-glpi.computer-default`, `logs-glpi.software-default` | script (ECS fields) |
+| – | **Vulnerable software** – findings of `scripts/hunt-vulnerable-software.py` (GLPI inventory × NVD / CISA KEV), [7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev) | `logs-glpi.vulnerability-default` | script (ECS `vulnerability.*`) |
+| – | **GLPI devices** (network devices, printers, phones, peripherals) – same export, [2.7](#27-glpi-inventory-and-vulnerable-software) | `logs-glpi.device-default` | script |
+| – | **Devices not in the inventory** – findings of `scripts/hunt-unknown-devices.py`, [7.7](#77-hunt-devices-not-in-the-inventory) | `logs-glpi.unknown_device-default` | script |
+| – | **Vendor support end** – findings of `scripts/hunt-support-end.py`, [7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate) | `logs-glpi.support_end-default` | script |
 
 All ports are opened in ufw by `setup_on_debian_13.sh`. Timestamps without a time zone (RFC 3164) are interpreted as `Europe/Vienna` (`logstash.conf`).
 
@@ -114,16 +136,16 @@ In Kibana `Discover`, select the data view and check the newest documents. For p
 
 ### 2.2 Kibana – automatic setup (integrations, data views)
 
-`kibana_setup.sh` runs automatically on every `./restart.sh` (and therefore also in `initial_setup.sh`). It is idempotent – it only creates what is missing. Kibana needs outbound internet access to the Elastic Package Registry (`epr.elastic.co`); if the script hangs at the package installation, check DNS / HTTPS from the stack host.
+`lib/kibana_setup.sh` runs automatically on every `./restart.sh` (and therefore also in `initial_setup.sh`). It is idempotent – it only creates what is missing. Kibana needs outbound internet access to the Elastic Package Registry (`epr.elastic.co`); if the script hangs at the package installation, check DNS / HTTPS from the stack host.
 
 | What | Details |
 |---|---|
 | Integration **pfSense** | only the assets: ingest pipeline that parses the pfSense syslog lines (firewall, Unbound, DHCP, VPN …), index template, dashboards. **No agent** – Logstash delivers the data. Never use `Add pfSense` in the UI (creates an unneeded agent policy). |
 | Integrations **system**, **windows** | used by the endpoint agent policies ([6](#6-endpoint-enrollment-elastic-agent)) |
 | Agent policies | `Windows Endpoints`, `Linux Endpoints`, `macOS Endpoints` ([6](#6-endpoint-enrollment-elastic-agent)) |
-| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `Windows endpoints`, `Linux / macOS endpoints` |
+| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `Windows endpoints`, `Linux / macOS endpoints`, `Web server`, `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory`, `Support end (OS, software, hardware)` – existing ones are updated when the index pattern changes |
 
-Run it manually: `./kibana_setup.sh`. Updating integrations: Kibana -> `Integrations` -> `Installed integrations` -> integration -> `Settings` -> `Upgrade` (Logstash needs no change – the index template points to the current pipeline).
+Re-applied by every `./restart.sh`. Updating integrations: Kibana -> `Integrations` -> `Installed integrations` -> integration -> `Settings` -> `Upgrade` (Logstash needs no change – the index template points to the current pipeline).
 
 **If pfSense logs arrived before the integration was installed**, the data stream was created without the integration's template and pipeline. Roll it over once so new data is parsed: Kibana -> `Management` -> `Dev Tools`:
 
@@ -198,7 +220,7 @@ Replace `<ELK_IP>` with the IP of the stack host. The pfSense must reach it on t
 
 Noise filter: flows to / from the DNSBL virtual IP `10.0.0.1` are dropped by Logstash before they are stored – these are clients connecting to blocked domains (ads, trackers, telemetry), which can be over 90 % of all flows; the domain and client are already in the DNS resolver logs.
 
-Retention: the setup container creates the ILM policy `netflow-30d` (daily rollover, delete after 30 days). Change `min_age` in `docker-compose.yml` if a longer history is needed and disk space allows.
+Retention: the setup container creates the ILM policy `netflow-30d` (daily rollover, delete after 30 days) – independent of `LOG_RETENTION_DAYS` ([1.1](#11-log-retention)). Change `min_age` in `docker-compose.yml` if a longer history is needed and disk space allows.
 
 **g) Check on the pfSense**
 
@@ -227,7 +249,7 @@ source "$STACK/script_samples/stack_event.sh"; stack_event err mybackup "somethi
 | `host.hostname` | sending host |
 | `message` | the text |
 
-**Alerting (automatic):** **every** message on this port creates a **high** alert "SOC - Stack message received" (custom rule `pentest-experts-com-stack-message` in `detection_rules/custom/pentest-experts-com.ndjson`, imported by `detection_rules.sh`). So only send problems here – never routine "OK" messages, and never forward a host's whole syslog to 5142 (e.g. an old rsyslog `*.* @<ELK_IP>:5142` line in `/etc/rsyslog.d/`).
+**Alerting (automatic):** **every** message on this port creates a **high** alert "SOC - Stack message received" (custom rule `pentest-experts-com-stack-message` in `detection_rules/custom/pentest-experts-com.ndjson`, imported by `lib/detection_rules.sh`). So only send problems here – never routine "OK" messages, and never forward a host's whole syslog to 5142 (e.g. an old rsyslog `*.* @<ELK_IP>:5142` line in `/etc/rsyslog.d/`).
 
 Already reporting to this port: `script_samples/heartbeat.sh` (failed checks), `script_samples/fetch_webhost_logs.sh` (failed downloads), `scripts/check_ssh_mfa.sh` (SSH MFA not active), the hunts `scripts/hunt-*.py` (findings).
 
@@ -322,8 +344,8 @@ Every new source must end up in its **own data stream** `logs-<dataset>-default`
    ```
    and exclude the pattern in the generic input: `prospector.scanner.exclude_files: ['webhost_.*\.log$', 'erp_.*\.log$']`.
 2. `docker compose restart filebeat01`, then copy the files to `elk/data/ingest/filebeat/` (name `erp_<anything>.log`; write under another name and rename when complete, see `script_samples/fetch_webhost_logs.sh`). Regularly fetched files: script in `scripts/` (runs daily at 03:00).
-3. Known format (Apache / Nginx, IIS, …): install the matching Kibana integration in `kibana_setup.sh` and use its data stream name as `index` (e.g. `logs-apache.access-default`) – its ingest pipeline parses the lines. Otherwise the line is stored unparsed in `message` (searchable).
-4. Data view: add an `ensure_data_view` line in `kibana_setup.sh`, then `./kibana_setup.sh`.
+3. Known format (Apache / Nginx, IIS, …): install the matching Kibana integration in `lib/kibana_setup.sh` and use its data stream name as `index` (e.g. `logs-apache.access-default`) – its ingest pipeline parses the lines. Otherwise the line is stored unparsed in `message` (searchable).
+4. Data view: add an `ensure_data_view` line in `lib/kibana_setup.sh`, then `./restart.sh`.
 
 Files dropped into `elk/data/ingest/logstash/` without any configuration go to `logs-ingest.file-default` (quick one-off imports).
 
@@ -344,13 +366,26 @@ Example: a NAS on port `5144/udp`.
 2. `elk/docker-compose.yml`, service `logstash01`, `ports:` → `- "5144:5144/udp" # Syslog from NAS`.
 3. Firewall: `setup_on_debian_13.sh` → `ufw allow 5144/udp # Syslog from NAS`, and on the running host `sudo ufw allow 5144/udp`.
 4. `./restart.sh`, test: `logger -n <ELK_IP> -P 5144 -d "test nas"` → Discover `logs-nas.syslog-*`.
-5. Data view in `kibana_setup.sh`, row in [2.1](#21-overview), rules if needed ([7](#7-detection-rules)).
+5. Data view in `lib/kibana_setup.sh`, row in [2.1](#21-overview), rules if needed ([7](#7-detection-rules)).
 
 Prefer an existing port when the device class fits (switches / APs → 5143, scripts → 5142) – a new port is only worth it for a source that needs its own retention, parsing or rules.
 
-**C) Hosts with an Elastic Agent** – add the matching Kibana integration to the agent policy in `kibana_setup.sh` (`ensure_policy … <package>`), e.g. `iis`, `microsoft_sqlserver`, `nginx`; then `./kibana_setup.sh`. The agents pick up the new policy within a minute.
+**C) Hosts with an Elastic Agent** – add the matching Kibana integration to the agent policy in `lib/kibana_setup.sh` (`ensure_policy … <package>`), e.g. `iis`, `microsoft_sqlserver`, `nginx`; then `./restart.sh`. The agents pick up the new policy within a minute.
 
-### 2.7 Planned sources
+### 2.7 GLPI inventory and vulnerable software
+
+GLPI ([`glpi/`](../glpi/README.md)) collects the hardware and software inventory of all hosts with the GLPI Agent. The SIEM gets a daily copy – no port, no agent change:
+
+| Step | What happens |
+|---|---|
+| 03:00 `scripts/glpi-siem-export.py` | reads computers and installed software from the GLPI database (container `glpi-db`) and writes one snapshot (field `glpi.snapshot`, same `@timestamp` for all documents of a run) to `logs-glpi.computer-default` (one document per computer: OS, IPs, model, serial, logged-in user, agent version, last inventory, link to GLPI) , `logs-glpi.device-default` (network devices, printers, phones, peripherals) and `logs-glpi.software-default` (one document per installed software: `host.name`, `package.name`, `package.version`, `glpi.software.manufacturer`). Computers also carry `host.mac`, `glpi.computer.system_disk_encryption` (`encrypted` / `not encrypted` / `partially encrypted` – BitLocker / LUKS / FileVault as seen by the agent) and `glpi.computer.warranty_end` |
+| 03:00, after it | `scripts/hunt-support-end.py` (vendor support ended / ending, [7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)), `scripts/hunt-unknown-devices.py` (devices on the network not in GLPI, [7.7](#77-hunt-devices-not-in-the-inventory)), `scripts/hunt-vulnerable-software.py` (NVD / CISA KEV, [7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) – each writes its findings to its own data stream → alerts |
+
+**Setup:** nothing in ELK – install GLPI and the agents ([GLPI README 0](../glpi/README.md#0-deployment-playbook-new-client-site)); the scripts are in `scripts/` and run with all daily scripts. At sites without GLPI the export exits without error. Data views `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory` and `Support end (OS, software, hardware)` come from `lib/kibana_setup.sh`. Unencrypted computers: data view `GLPI inventory`, newest snapshot, filter `glpi.computer.system_disk_encryption : "not encrypted"`.
+
+**Check:** `scripts/glpi-siem-export.py --dry-run` (prints the counts and two sample documents); in Discover, data view `GLPI inventory`, filter `glpi.snapshot` on the newest value. The current inventory is always the newest snapshot – older ones show the history (e.g. when a software appeared).
+
+### 2.8 Planned sources
 
 Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, TrueNAS, UrBackup server, Microsoft 365 audit logs.
 
@@ -381,14 +416,14 @@ In UrBackup (client settings → *File Backups* → *Excluded files (with wildca
 /home/<user>/Cybersecurity_Stack/elk/data/live/*
 ```
 
-or, independent of the user name: `*/elk/data/live/*`. If the whole host is backed up, also exclude `/var/lib/docker/*` (images and container logs; nothing there needs to be restored).
+or, independent of the user name: `*/elk/data/live/*`. Also exclude `*/velociraptor/data/live/*` (Velociraptor datastore, see [Velociraptor README 3](../velociraptor/README.md#3-backup)) and `*/glpi/data/live/*` (running GLPI database – the daily dumps in `glpi/data/backup/` are backed up, see [GLPI README 3](../glpi/README.md#3-backup)). If the whole host is backed up, also exclude `/var/lib/docker/*` (images and container logs; nothing there needs to be restored).
 
 Schedule the file backup **after 01:30 UTC** so it does not copy a snapshot that is still running. Even if it does, the older snapshots in the copy stay restorable – a snapshot only becomes visible once it is complete. Long-term history (60 days) comes from the ZFS snapshots on TrueNAS.
 
 **Check the snapshots:**
 
 ```sh
-./snapshot_status.sh
+lib/snapshot_status.sh
 ```
 
 Lists all snapshots and exits with code `1` if the last successful one is older than 26 hours (`2` if Elasticsearch is not reachable) – usable from cron / monitoring.
@@ -403,8 +438,8 @@ curl -s --cacert data/certs/ca/ca.crt -u "elastic:<ELASTIC_PASSWORD>" \
 ## 4. Restore
 
 ```sh
-./restore_snapshot.sh            # newest successful snapshot
-./restore_snapshot.sh <name>     # a specific one, names via ./snapshot_status.sh
+lib/restore_snapshot.sh            # newest successful snapshot
+lib/restore_snapshot.sh <name>     # a specific one, names via lib/snapshot_status.sh
 ```
 
 The script stops the stack, **deletes** `data/live/esdata01`, starts only Elasticsearch, restores the snapshot (data, cluster state, Kibana, Fleet, users) and then starts the whole stack with `restart.sh`.
@@ -413,14 +448,14 @@ The script stops the stack, **deletes** `data/live/esdata01`, starts only Elasti
 
  1. Set up the host with `setup_on_debian_13.sh` and copy the repo.
  2. Restore from the backup: `elk/.env`, `elk/data/certs/`, `elk/data/backup/snapshots/` – files owned by uid 1000.
- 3. Run `elk/restore_snapshot.sh` as the uid 1000 user.
+ 3. Run `elk/lib/restore_snapshot.sh` as the uid 1000 user.
  4. Check Kibana (dashboards, alerts) and `Fleet` -> `Agents` – the agents reconnect because CA and Fleet data are the same.
 
 **Test the restore** every few months on a spare VM. A backup that was never restored is not a backup.
 
 ## 6. Endpoint enrollment (Elastic Agent)
 
-Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the Fleet Server of the stack (`https://<ELK_IP>:8220`). The agent policies are created automatically by `kibana_setup.sh`:
+Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the Fleet Server of the stack (`https://<ELK_IP>:8220`). The agent policies are created automatically by `lib/kibana_setup.sh`:
 
 | Policy | Integrations | Collected |
 |---|---|---|
@@ -450,7 +485,7 @@ Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the 
    | `enroll-linux.sh` | Linux (x86_64 / ARM detected) | `sudo bash enroll-linux.sh` |
    | `enroll-macos.sh` | macOS (Apple Silicon / Intel detected) | `sudo bash enroll-macos.sh` |
 
-   Copy the file to the host, e.g. `scp pk@<ELK_IP>:Cybersecurity_Stack/elk/data/enrollment/enroll-linux.sh .` (Windows: `scp` in PowerShell, or a USB stick / admin share). The scripts contain the enrollment token and the stack CA – treat them as secrets and delete the copy on the host afterwards. Re-create them manually with `./agent_enrollment.sh`; print one to the terminal with `./agent_enrollment.sh windows` (or `linux`, `macos`).
+   Copy the file to the host, e.g. `scp pk@<ELK_IP>:Cybersecurity_Stack/elk/data/enrollment/enroll-linux.sh .` (Windows: `scp` in PowerShell, or a USB stick / admin share). The scripts contain the enrollment token and the stack CA – treat them as secrets and delete the copy on the host afterwards. Re-create them manually with `lib/agent_enrollment.sh`; print one to the terminal with `lib/agent_enrollment.sh windows` (or `linux`, `macos`).
 3. **Run the script** on the host. It stops if an agent is already installed (step 1), writes the CA, downloads the agent, enrolls it and prints `elastic-agent status`.
 4. **macOS only:** grant the agent **Full Disk Access** (System Settings -> Privacy & Security -> Full Disk Access -> add `/Library/Elastic/Agent/elastic-agent`), otherwise many logs cannot be read. With MDM, deploy a PPPC profile instead.
 5. **Check:** Kibana -> `Management` -> `Fleet` -> `Agents` – the host shows `Healthy` within a minute. Data: Discover with the data views `Windows endpoints` or `Linux / macOS endpoints`.
@@ -461,11 +496,11 @@ Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the 
 
 ## 7. Detection rules
 
-`detection_rules.sh` runs automatically on every `./restart.sh` (idempotent). It
+`lib/detection_rules.sh` runs automatically on every `./restart.sh` (idempotent). It
 
 1. installs / updates the **Elastic prebuilt rules** (the open-source "community" rules from Elastic's `detection-rules` repository; ~2 300 rules, installed **disabled**),
 2. enables the **baseline**: for every data source in `detection_rules/enabled_tags.conf` the rules with severity **medium, high or critical**, **without building-block rules** (`Rule Type: BBR` – they create no visible alerts and only cost resources),
-3. disables every rule listed in `detection_rules/disabled_rules.conf` (client-specific tuning),
+3. disables every rule listed in `detection_rules/disabled_rules.conf` (all sites) and `disabled_rules.site.conf` (this client, git-ignored),
 4. imports all own rules from `detection_rules/custom/*.ndjson`, with the client-specific values from `detection_rules/custom_vars.conf` filled in (the repository version overwrites changes made in the UI; own rules that were removed from the repository are deleted in Kibana).
 
 **Baseline – why this selection**
@@ -477,19 +512,19 @@ Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the 
 | Building-block rules | no own alerts |
 | Elastic Defend rules (~1 000) | only when Elastic Defend is deployed – enable the tag in `enabled_tags.conf` and watch the cluster load |
 
-Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShell Logs` (≈ 220 rules). When a source is connected, remove the `#` in front of its tag (Active Directory, Microsoft 365, Entra ID, Auditd, Elastic Defend) and run `./detection_rules.sh`.
+Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShell Logs` (≈ 220 rules). When a source is connected, remove the `#` in front of its tag (Active Directory, Microsoft 365, Entra ID, Auditd, Elastic Defend) and run `./restart.sh`.
 
 **Tuning (per client, after 1–2 weeks of operation)**
 
 1. Kibana -> `Security` -> `Alerts` -> group by `Rule name` – which rules create most alerts?
 2. For each noisy rule decide:
-   - **false positive for one host / user / process** → add an **exception** on the rule (Alerts -> alert -> `Add rule exception`). Exceptions are kept on rule updates and restarts – also on own rules (`detection_rules.sh` carries them over on re-import); a `hard_reset.sh` deletes them, so permanent site exclusions belong in `custom_vars.conf` (see [ADMIN_HANDBOOK 6.4](../ADMIN_HANDBOOK.md#64-excluding-ips-hosts-and-other-false-positives)).
-   - **rule is useless at this client** → add the exact rule name to `detection_rules/disabled_rules.conf` and run `./detection_rules.sh`. Do **not** only disable it in the UI – the next restart would enable it again.
-3. Document the decisions (date, reason) as comments in `disabled_rules.conf`.
+   - **false positive for one host / user / process** → add an **exception** on the rule (Alerts -> alert -> `Add rule exception`). Exceptions are kept on rule updates and restarts – also on own rules (`lib/detection_rules.sh` carries them over on re-import); a `hard_reset.sh` deletes them, so permanent site exclusions belong in `custom_vars.conf` (see [ADMIN_HANDBOOK 6.4](../ADMIN_HANDBOOK.md#64-excluding-ips-hosts-and-other-false-positives)).
+   - **rule is useless at this client** → add the exact rule name to `detection_rules/disabled_rules.site.conf` (client file; useless at all sites: `disabled_rules.conf` in the repository) and run `./restart.sh`. Do **not** only disable it in the UI – the next restart would enable it again.
+3. Document the decisions (date, reason) as comments in the file.
 
 **Own rules**
 
-Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Four files, 44 rules:
+Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Six files, 53 rules (client rules: see "Client-specific rules" below):
 
 **`pentest-experts-com.ndjson` – internal / infrastructure (17):**
 
@@ -502,12 +537,12 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 | Linux | SSH brute force ≥ 10 / 5 min per source (high) |
 | Switches / APs | Cisco / Omada login failure, config change, err-disable, port-security violation (medium) |
 
-**`pentest-experts-com-external.ndjson` – external threats (14):**
+**`pentest-experts-com-external.ndjson` – external threats (15):**
 
 | Source | Rules (severity) |
 |---|---|
 | pfSense firewall | blocked Internet source later allowed – EQL sequence (high) · Internet connection to an admin port allowed (high) · internal host → pfBlockerNG threat list IP (high) |
-| pfSense VPN | VPN brute force ≥ 5 / 10 min (high) · VPN login from a new country per user – new terms, 30 days (high) · VPN login outside work hours (medium) |
+| pfSense VPN | VPN brute force ≥ 5 / 10 min (high) · VPN login from a new country per user – new terms, 30 days (high) · **VPN login from outside the home countries** `HOME_COUNTRIES` (high) · VPN login outside work hours (medium) |
 | Suricata | malware / trojan / C2 / exploit / phishing / ThreatFox signature, any priority (high) |
 | DNS (unbound) | suspicious TLD (low) · DNS tunneling: > 200 names under one domain / h or names > 150 chars (high) |
 | NetFlow | C2 / Tor ports outbound (medium) · beaconing: ≥ 50 connections / h, constant size (medium) |
@@ -522,6 +557,22 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 | Agent metrics | disk > 90 % (medium, hourly) · disk > 97 % (high) · **server stopped reporting** > 30 min – host down, network or agent stopped (high; only Windows Server, Linux and `MONITORED_SERVERS`, clients are switched off at night) |
 | Windows System log | drive / storage controller / NTFS error (high) · hardware error WHEA – CPU, RAM, mainboard (high) · crash / unexpected shutdown / power loss (medium) · service terminated unexpectedly (medium) |
 | Linux syslog | disk I/O / filesystem error or smartd SMART warning (high) · out of memory, process killed (medium) · systemd service failed (medium) |
+
+**`pentest-experts-com-inventory.ndjson` – inventory hunts (5)**, from the GLPI inventory (hourly, alert on `new: true`):
+
+| Source | Rules (severity) |
+|---|---|
+| `logs-glpi.vulnerability-*` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) | known exploited vulnerability (CISA KEV) installed (high) · critical vulnerability CVSS ≥ 9 installed (medium) |
+| `logs-glpi.unknown_device-*` ([7.7](#77-hunt-devices-not-in-the-inventory)) | device on the network not in the inventory (medium) |
+| `logs-glpi.support_end-*` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) | vendor support ended (medium) · vendor support ends within `EOL_WARN_DAYS` (low) |
+
+**`pentest-experts-com-baseline.ndjson` – endpoint baseline (3)**, set up by the enrollment ([CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md)):
+
+| Source | Rules (severity) |
+|---|---|
+| Windows Security log | **local administrator logon** – every logon of a LOCAL account with admin rights (event 4672, account domain = computer name; ES\|QL), except `LOCAL_ADMIN_EXCLUDED_USERS` (high) · USB storage device connected – event 6416, disk / phone / CD (low, 1 h per host) |
+| Linux syslog | USB storage connected – udev rule of the baseline, tag `soc-usb` (low) |
+| Windows Application log / Linux syslog | endpoint baseline not met or enrollment incomplete – `SOC-Baseline` 1001, `SOC-Enrollment` 2001, `soc-baseline` / `soc-enroll` (low; the scripts report only changes) |
 
 Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enrolled agents ([6](#6-endpoint-enrollment-elastic-agent)); SMART warnings on Linux need `smartmontools` (`smartd`) on the host. The stack host itself is covered by `script_samples/heartbeat.sh` (disk) until it is enrolled.
 
@@ -539,16 +590,24 @@ Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enr
 | `DISK_EXCLUDED_MOUNTS` | mount points / drive letters excluded from the disk-full rules |
 | `GUEST_NETWORKS` | guest / visitor networks (CIDR) – ignored by the device and admin-connection hunts |
 | `ADMIN_SOURCES` | admin PC, RMM / backup server – ignored as source by the admin-connection hunt |
+| `VULN_EXCLUDED_SOFTWARE`, `VULN_EXCLUDED_CVES` | software name words / CVE IDs ignored by the vulnerable-software hunt (checked: not applicable, mitigated, accepted risk) |
+| `VULN_MIN_CVSS`, `VULN_SCAN_LINUX`, `VULN_ALIASES` | vulnerable-software hunt: CVSS threshold for non-KEV findings (9.0), also check Linux packages (`no`), name → CPE corrections ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) |
+| `HOME_COUNTRIES` | ISO country codes where VPN logins are normal (e.g. `AT` or `AT DE`). Asked by `initial_setup.sh`. **No default** – while empty, the rule "VPN login from outside the home countries" is not loaded (`lib/detection_rules.sh` warns). Travelling staff: add the country temporarily with date / reason |
+| `LOCAL_ADMIN_EXCLUDED_USERS` | local accounts (lower case) whose admin logons do not alert – only technical accounts such as the GVM scan account |
+| `INVENTORY_EXCLUDED` | MACs, IPs or CIDRs allowed on the network without a GLPI entry ([7.7](#77-hunt-devices-not-in-the-inventory)) |
+| `EOL_WARN_DAYS`, `EOL_EXCLUDED`, `EOL_ALIASES` | support-end hunt: warning period (180 days), name words not reported, name → endoflife.date product corrections ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) |
 
-Rules use them as `{{NAME}}` (rendered by `detection_rules/render_custom.py`). After a change: `./detection_rules.sh`.
+Rules use them as `{{NAME}}` placeholders, filled in by `lib/detection_rules.sh` on every import. After a change: `./restart.sh`.
+
+**Client-specific rules** go into their own file `detection_rules/custom/site-<name>.ndjson` (git-ignored – a stack update never touches it), `rule_id` prefix `site-`, tag `SOC Custom`. They are loaded with the repo rules and deleted from Kibana when removed from the file. Never edit the `pentest-experts-com-*.ndjson` files on a client stack – `update_stack.sh` refuses to update while a tracked file is changed ([ADMIN_HANDBOOK 11](../ADMIN_HANDBOOK.md#11-updating-the-stack-and-client-customizations)).
 
 **Prerequisites:** pfSense Remote Syslog Contents = `Everything` and logging on the WAN pass rules ([2.3](#23-pfsense--step-by-step) a, b); pfBlockerNG IP lists with logging (2.3 c); Windows / Linux rules need enrolled agents ([6](#6-endpoint-enrollment-elastic-agent)); the phishing-file rule needs Sysmon event 15 in the Sysmon config. Rules without data show "Unable to find matching indices" in the rule monitor – expected until the source is connected.
 
 To add a rule:
 1. Build and test it in Kibana (`Security` -> `Rules` -> `Create new rule`).
 2. Export it: rule -> `…` -> `Export rule` → an `.ndjson` file.
-3. Copy the line(s) into a file in `detection_rules/custom/` (e.g. `windows.ndjson`). Use a stable `rule_id` starting with `pentest-experts-com-` and the tag `SOC Custom`. Client-specific values as `{{NAME}}` placeholder + entry in `custom_vars.conf`.
-4. Run `./detection_rules.sh` – the rule is imported on every stack, now and after reinstalls.
+3. Copy the line(s) into a file in `detection_rules/custom/`: a rule for all sites into a `pentest-experts-com-*.ndjson` file in the repository (stable `rule_id` starting with `pentest-experts-com-`, tag `SOC Custom`, client values as `{{NAME}}` placeholder + entry in `custom_vars.conf.sample`); a rule for one client only into `site-<name>.ndjson` on that stack.
+4. Run `./restart.sh` – the rule is imported on every stack, now and after reinstalls.
 
 ### 7.1 Web attack detection
 
@@ -573,7 +632,7 @@ Indicator feeds are pulled by the agent in the Fleet Server container (no extra 
 
 **Terms of use:** both feeds are free only under the provider's terms. Before use, check whether protecting a company network counts as commercial use and needs a paid license ([abuse.ch terms](https://abuse.ch/terms-of-use/), [OTX end user agreement](https://www.levelblue.com/legal/otx-eula-terms)). The account and API key should belong to the organisation whose network is protected.
 
-**Setup:** `initial_setup.sh` asks for both keys (Enter = skip). To add or change a key later: edit `elk/.env`, then `./kibana_setup.sh && ./detection_rules.sh`. Check after ~1 hour: Discover, index pattern `logs-ti_*` has documents; Kibana → `Fleet` → agent `fleet-server` → no errors on the `ti_*` integrations.
+**Setup:** `initial_setup.sh` asks for both keys (Enter = skip). To add or change a key later: edit `elk/.env`, then `./restart.sh`. Check after ~1 hour: Discover, index pattern `logs-ti_*` has documents; Kibana → `Fleet` → agent `fleet-server` → no errors on the `ti_*` integrations.
 
 Not included on purpose: Spamhaus DROP / Emerging Threats (already **blocked** on the pfSense by pfBlockerNG), MISP / OpenCTI (need an own threat intel platform), commercial feeds.
 
@@ -614,22 +673,78 @@ The first run only stores the baseline. Platforms that host user content (Google
 
 **Noise control:** a destination + protocol already used by ≥ 3 different sources is an established service (file server on SMB, terminal server on RDP) – new clients using it are not reported. Ignored: `EXCLUDED_HOSTS` (`detection_rules/custom_vars.conf`: pentest workstation; the stack host = GVM is added automatically) and **`ADMIN_SOURCES`** in `elk/detection_rules/custom_vars.conf` (admin PC, RMM / backup / management server – enter them per site), guest networks, NetFlow sessions < 2 kB (scans are covered by the rule "Internal port scan"). First run learns 30 days (no alerts) – the first days after a new installation can be noisier, add legitimate admin hosts to `ADMIN_SOURCES`. Manual check: `scripts/hunt-new-admin-conn.py --dry-run`.
 
-**Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-scripts` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helper `stack_event.sh` is skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py`; site settings for the hunts are in `elk/detection_rules/custom_vars.conf`, like those of the rules.
+### 7.6 Hunt: vulnerable software (GLPI inventory × NVD / KEV)
+
+`scripts/hunt-vulnerable-software.py` (daily, 03:00, after `glpi-siem-export.py`) checks every installed software of the newest GLPI snapshot ([2.7](#27-glpi-inventory-and-vulnerable-software)) against two lists:
+
+| List | Alert (rule) |
+|---|---|
+| **CISA KEV** – vulnerabilities that are actively exploited | "SOC - Known exploited vulnerability installed (KEV)" – **high** |
+| **Critical CVEs** – CVSS v3 / v4 ≥ 9.0 (`VULN_MIN_CVSS`) | "SOC - Critical vulnerability installed (CVSS >= 9)" – medium |
+
+**How it works:** the version data comes from the NVD CVE API (CPE vendor:product with exact versions or version ranges). Only generic queries leave the site ("all KEV CVEs", "all critical CVEs", changes since the last run) – **never inventory data**. The feed is cached in `elk/data/hunts/vulnerable-software/` (≈ 2 MB; first run ≈ 3–5 min, then ≈ 30 s). An optional free NVD API key (`NVD_API_KEY=` in `elk/.env`, request at nvd.nist.gov) makes updates faster. Software names are matched to CPE products by their words and publisher (e.g. `WinRAR 6.22 (64-Bit)` / `win.rar GmbH` → `rarlab:winrar`), the installed version is compared with the vulnerable range.
+
+**One alert per host + software + version** with all its CVEs (`vulnerability.id`, `glpi.vulnerability.kev_ids`, highest CVSS in `vulnerability.score.base`, message e.g. `WinRAR 6.22 (64-Bit) 6.22.0 on PC01: 3 vulnerabilities, 3 known exploited (KEV): CVE-2023-38831, …`). The same installation alerts again only when a new KEV CVE appears for it; once updated, it drops out. Every run writes all current findings (`glpi.vulnerability.new: false` for known ones) – data view `Vulnerabilities` shows the current state per host.
+
+**Limits – read before trusting a clean result:**
+
+- **Linux packages are skipped** by default (`VULN_SCAN_LINUX=no`): distributions backport fixes without changing the upstream version (`2.41.5-0+deb13u1`), so a version comparison gives false positives. Linux hosts: automatic security updates + GVM authenticated scans.
+- Software whose name does not match a CPE product is not checked (e.g. Oracle Java: GLPI `8.0.3610` vs. CPE `jre 1.8.0`). Check a name with `--explain` and add a correction to `VULN_ALIASES`, e.g. `Notepad++=notepad-plus-plus:notepad++` (`_` for spaces in the name).
+- Different version schemes (Citrix `23.9` vs. `1904`, Office `16.0` vs. `2019`) are not compared – no alert.
+- CVEs that NVD has not analysed yet (no CPE data) cannot be matched. Windows itself (patch level) is not covered – use Windows Update / WSUS reports and GVM.
+
+**Tuning:** false positive → name word in `VULN_EXCLUDED_SOFTWARE` (all CVEs of that software) or the CVE in `VULN_EXCLUDED_CVES` (checked, not applicable), both in `custom_vars.conf` with reason and date. Manual run: `scripts/hunt-vulnerable-software.py --dry-run` (lists findings, `NEW` = would alert); `--explain <name>` shows which CPE product a software name matches. Reported state: `elk/data/hunts/vulnerable-software/state.json` – delete it to alert all current findings again.
+
+### 7.7 Hunt: devices not in the inventory
+
+`scripts/hunt-unknown-devices.py` (daily, 03:00, after `glpi-siem-export.py`) automates the reconciliation of the asset inventory (asset inventory 6, IT security policy 3): every device that was **active on the network in the last 25 hours** – pfSense DHCP leases (MAC, IP, host name) and NetFlow (internal IPs, also manually configured ones) – is compared with the newest GLPI snapshot (computers + network devices, printers, phones, peripherals). A device is known when its MAC, its host name (DHCP) or – for NetFlow-only devices – its IP is in GLPI.
+
+- Unknown devices → `logs-glpi.unknown_device-default` (one document per device and run: IPs, MAC, manufacturer from the MAC prefix, DHCP host name, interface, source) → data view `Devices not in the inventory` = the list for the quarterly reconciliation.
+- **Alert once per device** (`glpi.unknown_device.new: true` → "SOC - Device on the network not in the inventory", medium). Once it is in GLPI it drops out; if it shows up unknown again, it alerts again.
+- **First run** only records the current state (no alerts) – work through the list in the data view, add the devices to GLPI (agent, or enter network devices / printers by hand: `Assets` → `Network devices` / `Printers`, with MAC and IP on the network port) or add them to `INVENTORY_EXCLUDED`.
+- Ignored: `GUEST_NETWORKS`, `DNS_SERVERS`, `EXCLUDED_HOSTS`, the stack host, `INVENTORY_EXCLUDED`. Phones with private Wi-Fi addresses ("randomized MAC") on the staff Wi-Fi alert too – inventory them or move them to the guest Wi-Fi.
+- Needs pfSense DHCP logs ([7.4](#74-hunt-new-devices-on-the-network)) and NetFlow. Difference to [7.4](#74-hunt-new-devices-on-the-network): 7.4 reports devices that are *new on the network*, this hunt devices that are *missing in the inventory*, however long they have been there.
+- Manual run: `scripts/hunt-unknown-devices.py --dry-run`. State: `elk/data/hunts/unknown-devices/state.json`. Without GLPI the hunt exits without error.
+
+### 7.8 Hunt: vendor support end (GLPI inventory × endoflife.date)
+
+`scripts/hunt-support-end.py` (daily, 03:00, after `glpi-siem-export.py`) fills the column "Support / updates until" of the asset inventory automatically (patch management 7: no systems without security updates):
+
+| What | Source |
+|---|---|
+| operating systems of all computers – Windows 10 / 11 per version (`24H2`) or build, Enterprise / LTSC lifecycles, Windows Server, macOS, Debian, Ubuntu, RHEL, Rocky, Alma, SUSE, Mint, Fedora | [endoflife.date](https://endoflife.date) |
+| server and platform software – Microsoft Office (not Microsoft 365), SQL Server, Exchange, SharePoint, .NET, Java (Oracle, Temurin, Corretto, Zulu, Microsoft), Python, Node.js, PHP, PostgreSQL, MySQL, MariaDB, Tomcat, PowerShell 7, Veeam B&R, FileMaker + `EOL_ALIASES` | endoflife.date |
+| hardware: computers, network devices, printers, phones | warranty start + duration in GLPI (`Management` tab) – enter the **vendor support end** there |
+
+- Everything that **has ended** or **ends within `EOL_WARN_DAYS`** (180) → `logs-glpi.support_end-default` (data view `Support end (OS, software, hardware)`): host, item, version, lifecycle (`glpi.support_end.cycle`), end date, days left, link to endoflife.date.
+- Alerts: "SOC - Vendor support ends soon" (low) when an item enters the warning period, "SOC - Vendor support ended" (medium) when it has ended – once each per host + item.
+- **Privacy:** the whole endoflife.date catalogue (about 3 MB) is downloaded at most once a day – no inventory data leaves the site. Cache: `elk/data/hunts/support-end/eol.json` (used when the download fails).
+- Browsers (Chrome, Firefox, Edge) are left out on purpose: their 4-week releases are covered by the vulnerable-software hunt.
+- Tuning: `EOL_EXCLUDED` (name words, e.g. an accepted exception with date / reason), `EOL_ALIASES` (`<words in the name>=<endoflife.date product>`, `_` for spaces). Manual run: `scripts/hunt-support-end.py --dry-run`.
+
+**Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-stack` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helpers `stack_event.sh` and `heartbeat.sh` are skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py` and `glpi-siem-export.py`; site settings for the hunts are in `elk/detection_rules/custom_vars.conf`, like those of the rules.
 
 **Alerts** appear in Kibana -> `Security` -> `Alerts`. Forwarding alerts to the SOC is not implemented yet (Basic license has no e-mail / webhook actions) – see `TODO.md`.
 
 ## 5. Scripts
 
+Like every component: three scripts, run in this folder as the uid 1000 user ([ADMIN_HANDBOOK 7](../ADMIN_HANDBOOK.md#7-common-procedures)). Helpers in `lib/` are run by `restart.sh` and cron.
+
 | Script | Purpose |
 |---|---|
-| `initial_setup.sh` | First installation on an empty folder: create `.env` with new passwords, pull the images, start the stack via `restart.sh` (incl. Kibana setup and detection rules). Aborts if `.env` or data exist |
-| `restart.sh` | Create the `data/` directories (migrates the old flat layout), restart the stack, then run `kibana_setup.sh` and `detection_rules.sh` |
-| `kibana_setup.sh` | Integrations, agent policies, data views (idempotent) – [2.2](#22-kibana--automatic-setup-integrations-data-views) |
-| `detection_rules.sh` | Prebuilt rule baseline, tuning list, own rules (idempotent) – [7](#7-detection-rules) |
-| `../scripts/hunt-accessed-before-blocked.py` | Daily retro-hunt: newly blocked IPs / domains accessed in the last 7 days – [7.3](#73-retro-hunt--accessed-before-it-was-blocked) |
-| `../scripts/hunt-new-devices.py` | Daily hunt: new devices (MAC / IP) on the network – [7.4](#74-hunt-new-devices-on-the-network) |
-| `../scripts/hunt-new-admin-conn.py` | Daily hunt: new admin connections between internal hosts – [7.5](#75-hunt-new-admin-connections-lateral-movement) |
-| `agent_enrollment.sh` | Write the enrollment scripts for Windows / Linux / macOS to `data/enrollment/` (run by `restart.sh`); `./agent_enrollment.sh windows` prints one – [6](#6-endpoint-enrollment-elastic-agent) |
-| `hard_reset.sh` | **Start from scratch** (asks for confirmation): stop the stack, delete **all** of `data/` (incl. snapshots) and `.env`, run `initial_setup.sh`, then fetch the web host logs again |
-| `snapshot_status.sh` | List snapshots, check the last one is recent |
-| `restore_snapshot.sh` | Restore Elasticsearch from a snapshot |
+| `initial_setup.sh` | first installation: asks for the site values (retention, networks, home countries, threat intel keys), writes `.env`, runs `restart.sh`. Aborts if `.env` exists |
+| `restart.sh` | restart **and apply everything**: data layout, version from `version.conf`, Kibana setup, detection rules, enrollment scripts, enrollment bundle. Run it after every settings change. Idempotent, no data loss |
+| `hard_reset.sh` | **start from scratch** (asks to type `DELETE`): deletes **all** of `data/` (incl. snapshots) and `.env`, then `initial_setup.sh` |
+
+| `lib/` helper | Run by | Purpose |
+|---|---|---|
+| `kibana_setup.sh` | `restart.sh` | integrations, agent policies, data views – [2.2](#22-kibana--automatic-setup-integrations-data-views) |
+| `detection_rules.sh` | `restart.sh`, cron monthly | prebuilt rule baseline, tuning lists, own rules with the site values – [7](#7-detection-rules) |
+| `agent_enrollment.sh` | `restart.sh` | Elastic Agent enrollment scripts in `data/enrollment/` (`lib/agent_enrollment.sh windows` prints one) – [6](#6-endpoint-enrollment-elastic-agent) |
+| `snapshot_status.sh` | cron daily 07:00 | lists snapshots, checks the last one is recent |
+| `restore_snapshot.sh` | **you**, for a restore | restore Elasticsearch from a snapshot – [4](#4-restore) |
+| `update_version.sh [<version>]` | SOC maintainer | pin a new Elastic Stack version in `version.conf` after checking all images exist |
+
+Daily jobs (`../scripts/`, 03:00 – [7](#7-detection-rules)): `glpi-siem-export.py` ([2.7](#27-glpi-inventory-and-vulnerable-software)), `hunt-accessed-before-blocked.py` ([7.3](#73-retro-hunt--accessed-before-it-was-blocked)), `hunt-new-devices.py` ([7.4](#74-hunt-new-devices-on-the-network)), `hunt-new-admin-conn.py` ([7.5](#75-hunt-new-admin-connections-lateral-movement)), `hunt-vulnerable-software.py` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)), `hunt-unknown-devices.py` ([7.7](#77-hunt-devices-not-in-the-inventory)), `hunt-support-end.py` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)).
+
+**Elastic Stack version:** pinned in `version.conf` (in git). The SOC runs `lib/update_version.sh` (checks that every image exists), tests with `./restart.sh` and commits `version.conf`; sites get it with `update_stack.sh`, which restarts ELK. For `docker compose` commands by hand: `set -a; . ./version.conf; set +a` first.

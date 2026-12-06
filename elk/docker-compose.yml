@@ -86,6 +86,28 @@ services:
           "retention": { "expire_after": "7d", "min_count": 3, "max_count": 14 }
         }'
 
+        # --- Retention of ALL logs-* / metrics-* data streams: LOG_RETENTION_DAYS in .env (default 90) ---
+        # logs@custom / metrics@custom are part of every built-in and Fleet integration template
+        # (composed after the package settings), so they override the integration's own policy.
+        # Weekly rollover: a document is deleted LOG_RETENTION_DAYS after its index rolled over
+        # (kept at most about 7 days longer). NetFlow keeps its own policy (below).
+        RETENTION="${LOG_RETENTION_DAYS:-90}"
+        echo "Log retention: $$RETENTION days (ILM policy soc-retention)"
+        es_put "_ilm/policy/soc-retention" '{
+          "policy": { "_meta": { "description": "SOC stack: LOG_RETENTION_DAYS from elk/.env" }, "phases": {
+            "hot":    { "actions": { "rollover": { "max_age": "7d", "max_primary_shard_size": "50gb" } } },
+            "delete": { "min_age": "'$$RETENTION'd", "actions": { "delete": {} } }
+          } }
+        }'
+        for t in logs metrics; do
+          es_put "_component_template/$$t@custom" '{
+            "template": { "settings": { "index.lifecycle.name": "soc-retention" } },
+            "_meta": { "description": "SOC stack - written by the elk setup container on every start" }
+          }'
+        done
+        # indices that already exist (older install, policy changed): switch them as well
+        es_put "logs-*,metrics-*,-logs-netflow.*/_settings" '{ "index.lifecycle.name": "soc-retention" }'
+
         # --- NetFlow from pfSense softflowd: own data stream, 30 days retention ---
         echo "Creating NetFlow ILM policy and index template"
         es_put "_ilm/policy/netflow-30d" '{

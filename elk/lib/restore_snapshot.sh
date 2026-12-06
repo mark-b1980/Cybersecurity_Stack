@@ -4,8 +4,8 @@
 # indices, Kibana objects, Fleet, users, ILM, pipelines) from a
 # snapshot in ./data/backup/snapshots.
 #
-# Usage: ./restore_snapshot.sh            -> restore the newest successful snapshot
-#        ./restore_snapshot.sh <name>     -> restore this snapshot
+# Usage: lib/restore_snapshot.sh            -> restore the newest successful snapshot
+#        lib/restore_snapshot.sh <name>     -> restore this snapshot
 #
 # WARNING: the current Elasticsearch data (./data/live/esdata01) is DELETED.
 #
@@ -15,7 +15,7 @@
 #   - restored ./data/backup/snapshots
 # ---------------------------------------------------------------
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # component folder (this script is in lib/)
 cd "$SCRIPT_DIR"
 
 REPO="daily"
@@ -37,6 +37,7 @@ read -r -p "Type YES to continue: " answer
 [[ "$answer" == "YES" ]] || { echo "Aborted."; exit 1; }
 
 # 1. Stop everything and wipe the Elasticsearch data (owned by uid 1000, done in a container to be safe)
+set -a; . ./version.conf; set +a
 docker compose down
 docker run --rm -v "$(realpath ./data/live/esdata01)":/esdata busybox sh -c 'rm -rf /esdata/* /esdata/.[!.]* ; true'
 

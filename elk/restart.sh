@@ -15,6 +15,15 @@ fi
 #   data/ingest/    drop-in folders for log files
 LIVE_DIRS="esdata01 kibana logstash metricbeat filebeat fleet-server"
 
+# Settings added after the first installation: append with their default value
+grep -q '^LOG_RETENTION_DAYS=' .env 2>/dev/null || printf '%s\n' \
+  '# Days until logs and metrics are deleted (ILM policy soc-retention) - README 1.1; ./restart.sh applies changes' \
+  'LOG_RETENTION_DAYS=90' >> .env
+
+# Version pinned in version.conf (in git) - wins over an old STACK_VERSION line in .env, which is removed
+set -a; . ./version.conf; set +a
+sed -i '/^STACK_VERSION=/d' .env
+
 docker compose down
 
 # One-time migration from the old flat layout (data/esdata01, data/snapshots, ...)
@@ -51,6 +60,7 @@ sleep 20
 docker compose ps
 
 # Kibana configuration as code (idempotent): agent policies + integrations, detection rules
-./kibana_setup.sh
-./agent_enrollment.sh   # enrollment scripts for new hosts -> data/enrollment/ (new CA / tokens after a reinstall)
-./detection_rules.sh
+lib/kibana_setup.sh
+lib/agent_enrollment.sh   # enrollment scripts for new hosts -> data/enrollment/ (new CA / tokens after a reinstall)
+../enrollment/build_bundle.sh --quiet || echo "WARNING: enrollment bundle not rebuilt - run ../enrollment/build_bundle.sh"
+lib/detection_rules.sh

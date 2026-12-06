@@ -2,9 +2,9 @@
 # in ../scripts - the one place for all site settings.
 # TEMPLATE: elk/initial_setup.sh copies it to custom_vars.conf (git-ignored) and asks for
 # DNS_SERVERS, EXCLUDED_HOSTS and GUEST_NETWORKS. Edit custom_vars.conf, not this file.
-# Rules: apply with ./detection_rules.sh. Hunts: read on their next run.
+# Rules: apply with ./restart.sh in elk/. Hunts: read on their next run.
 # {{NAME}} in a rule is replaced by the value below (space-separated IPs / CIDRs).
-# Re-run ./detection_rules.sh after a change.
+# Restart ELK (./restart.sh) after a change.
 
 # DNS servers clients may use: the pfSense IP in EVERY network (VLAN) + AD domain controllers.
 # Everything else on port 53/853 -> alert "DNS bypassing the pfSense resolver".
@@ -16,7 +16,7 @@ EXCLUDED_HOSTS=
 
 # Work hours (local time) - VPN logins outside -> alert "VPN login off hours".
 # WORK_DAYS: Mon-Fri, Mon-Sat, ... or "none" (24/7 operation -> rule never fires).
-# Converted to UTC on every ./detection_rules.sh run (restart + monthly cron -> DST).
+# Converted to UTC on every restart and by the monthly cron job (summer / winter time).
 WORK_DAYS=Mon-Fri
 WORK_START=06:00
 WORK_END=20:00
@@ -26,7 +26,7 @@ TIMEZONE=Europe/Vienna
 # A VPN login from any other country -> high alert "SOC - VPN login from outside the home countries".
 # Asked by initial_setup.sh. No default: while empty the
 # rule is not loaded (warning). Travelling staff: add the country temporarily (date / reason as
-# comment) and re-run ./detection_rules.sh.
+# comment) and restart ELK.
 HOME_COUNTRIES=
 
 # Top-level domains that are rarely legitimate for the client (DNS query -> low alert).

@@ -9,10 +9,10 @@
 #   Linux Endpoints   : System (auth, syslog, metrics)
 #   macOS Endpoints   : System
 #
-# Enrollment commands for each policy: ./agent_enrollment.sh
+# Enrollment commands for each policy: lib/agent_enrollment.sh
 # ---------------------------------------------------------------
 set -uo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # component folder (this script is in lib/)
 cd "$SCRIPT_DIR"
 
 ELASTIC_PASSWORD="$(grep -s '^ELASTIC_PASSWORD=' .env | cut -d= -f2-)"
@@ -119,8 +119,14 @@ inputs = {"ti_otx-cel": {"enabled": True, "streams": {"ti_otx.pulses_subscribed"
           "ti_otx-httpjson": {"enabled": False}}'
 
 # Data views (Discover) - one per data source
-ensure_data_view() {  # ensure_data_view <id> <name> <pattern>
-  kb GET "/api/data_views/data_view/$1" | grep -q '"data_view"' && return 0
+ensure_data_view() {  # ensure_data_view <id> <name> <pattern>   (creates it, or updates name / pattern)
+  local cur; cur="$(kb GET "/api/data_views/data_view/$1")"
+  if grep -q '"data_view"' <<<"$cur"; then
+    grep -qF "\"title\":\"$3\"" <<<"$cur" && grep -qF "\"name\":\"$2\"" <<<"$cur" && return 0
+    echo "Updating data view: $2 ($3)"
+    kb POST "/api/data_views/data_view/$1" "{\"data_view\":{\"name\":\"$2\",\"title\":\"$3\"}}" >/dev/null
+    return 0
+  fi
   echo "Creating data view: $2"
   kb POST /api/data_views/data_view "{\"data_view\":{\"id\":\"$1\",\"name\":\"$2\",\"title\":\"$3\",\"timeFieldName\":\"@timestamp\"}}" >/dev/null
 }
@@ -131,6 +137,10 @@ ensure_data_view soc-network  "Network devices"         "logs-network.syslog-*"
 ensure_data_view soc-windows  "Windows endpoints"       "logs-windows.*,logs-system.security-*,logs-system.system-*,logs-system.application-*"
 ensure_data_view soc-linux    "Linux / macOS endpoints" "logs-system.auth-*,logs-system.syslog-*"
 ensure_data_view soc-web      "Web server"              "logs-apache.access-*"
+ensure_data_view soc-glpi     "GLPI inventory"          "logs-glpi.computer-*,logs-glpi.device-*,logs-glpi.software-*"
+ensure_data_view soc-vulns    "Vulnerabilities"         "logs-glpi.vulnerability-*"
+ensure_data_view soc-unknown-devices "Devices not in the inventory" "logs-glpi.unknown_device-*"
+ensure_data_view soc-support-end     "Support end (OS, software, hardware)" "logs-glpi.support_end-*"
 # Web host logs: keep the raw request URL when the Apache pipeline cannot parse it
 # (attack payloads such as ${jndi:...} are often invalid URLs and would be lost),
 # and take the website (url.domain) from the file name of fetch_webhost_logs.sh.
