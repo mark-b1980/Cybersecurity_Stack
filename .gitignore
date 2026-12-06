@@ -3,6 +3,7 @@ CLAUDE.md
 # Active scripts
 scripts/*
 !scripts/hunt-*.py
+!scripts/glpi-siem-export.py
 !scripts/check_ssh_mfa.sh
 
 # Data- and config-folders
@@ -31,3 +32,10 @@ script_samples/webhosts.conf
 
 # site-specific detection rule values (template: custom_vars.conf.sample)
 elk/detection_rules/custom_vars.conf
+
+# Client customizations (never in tracked files - update_stack.sh pulls without conflicts):
+#   own rules: elk/detection_rules/custom/site-*.ndjson, own scripts: scripts/<anything not hunt-*.py>,
+#   enrollment site files (pfSense CA, enroll.conf)
+elk/detection_rules/custom/site-*.ndjson
+elk/detection_rules/disabled_rules.site.conf
+enrollment/site/

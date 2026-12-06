@@ -31,9 +31,11 @@ systemctl start sshd
 ufw allow 22/tcp   # SSH access for management purposes
 
 # Velociraptor
-ufw allow 8000/tcp # Velociraptor client-server communication
-ufw allow 8001/tcp # Velociraptor client-server communication
-ufw allow 8889/tcp # Velociraptor web interface
+ufw allow 8000/tcp # Velociraptor clients (frontend)
+ufw allow 8889/tcp # Velociraptor web interface (restrict to the admin network on the pfSense)
+
+# GLPI
+ufw allow 8443/tcp # GLPI web UI + GLPI Agent inventory (HTTPS)
 
 # GVM
 ufw allow 2222/tcp # GVM SSH
