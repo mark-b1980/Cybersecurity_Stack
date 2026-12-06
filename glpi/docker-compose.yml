@@ -1,0 +1,66 @@
+# GLPI (asset inventory / IT management) + MariaDB + TLS proxy.
+# Start / update only with ./restart.sh - it exports the pinned versions from version.conf.
+services:
+  db:
+    image: mariadb:${MARIADB_VERSION:?run ./restart.sh (reads version.conf)}
+    container_name: glpi-db
+    user: "1000:1000"
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?missing in .env}
+      MARIADB_DATABASE: glpi
+      MARIADB_USER: glpi
+      MARIADB_PASSWORD: ${DB_PASSWORD:?missing in .env}
+      TZ: ${TIMEZONE:-Europe/Vienna}
+    volumes:
+      - ./data/live/db:/var/lib/mysql            # running database -> EXCLUDE from file backups
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  glpi:
+    image: glpi/glpi:${GLPI_VERSION:?run ./restart.sh (reads version.conf)}
+    container_name: glpi
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GLPI_DB_HOST: db
+      GLPI_DB_PORT: "3306"
+      GLPI_DB_NAME: glpi
+      GLPI_DB_USER: glpi
+      GLPI_DB_PASSWORD: ${DB_PASSWORD:?missing in .env}
+      TZ: ${TIMEZONE:-Europe/Vienna}
+    volumes:
+      - ./data/glpi:/var/glpi                    # config (DB access, encryption key), documents, logs -> BACK UP
+      - ./apache-proxy.conf:/etc/apache2/conf-enabled/zz-soc-proxy.conf:ro
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s                         # first start installs the database
+    restart: unless-stopped
+
+  proxy:
+    image: nginx:${NGINX_VERSION:?run ./restart.sh (reads version.conf)}
+    container_name: glpi-proxy
+    depends_on:
+      - glpi
+    ports:
+      - "8443:8443"                              # GLPI web UI + agent inventory (HTTPS)
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data/certs:/etc/nginx/certs:ro
+      - ./data/proxy:/etc/nginx/soc:ro           # escrow.htpasswd (restart.sh)
+      - ./data/escrow:/var/log/soc-escrow        # escrowed BitLocker keys (encrypted) -> BACK UP
+      - ./data/bundle:/usr/share/nginx/enroll:ro # enrollment bundle (../enrollment/build_bundle.sh)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://localhost:8443/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
