@@ -31,7 +31,7 @@ Prerequisites: `setup_on_debian_13.sh` has run (Docker, ufw ports 8000 + 8889), 
 4. Log in: `https://<server address>:8889/` with user `admin` (self-signed certificate – accept it in the browser).
 5. Add `data/config/` and `.env` to the file backup and exclude `data/live/` (section 3).
 6. pfSense: allow TCP 8000 from all client networks to the stack host; allow 8889 only from the admin / MGMT network (section 2).
-7. Install the client on the endpoints (section 5.1) and check them in the GUI (`Search clients` → magnifier with empty search lists all).
+7. Install the client on the endpoints (section 5.1) and check them in the GUI (search box at the top: `all` lists every client, `host:<name>` one host – an empty search shows nothing).
 
 ## 1. Folder layout – all data in `velociraptor/data/`
 
@@ -44,10 +44,10 @@ velociraptor/data/
 │   ├── datastore/       clients, collections, hunts, notebooks, users             -> EXCLUDE from file backups
 │   └── logs/            server logs
 ├── enrollment/          client installers (re-created by every restart.sh)
-└── cache/               downloaded Windows MSI, build log of the installers
+└── cache/               downloaded Windows MSI + static Linux client binary, build log of the installers
 ```
 
-Files outside `data/` (all in git): `Dockerfile` (image from the official release binary), `docker-compose.yml`, `version.conf` (pinned release with SHA-256 digests), scripts (section 7). `.env` and `data/` are git-ignored.
+Files outside `data/` (all in git): `Dockerfile` (image from the official release binary), `docker-compose.yml`, `version.conf` (pinned release: server binary, Windows MSI, static Linux client – with SHA-256 digests), scripts (section 7). `.env` and `data/` are git-ignored.
 
 **Configuration as code:** `restart.sh` re-applies the stack settings to `server.config.yaml` on every run (datastore and log paths, bind addresses, ports, server address from `.env`) and resets the password of the admin user to the one in `.env`. Only the keys are generated once. Changes made by hand in `server.config.yaml` to these settings are overwritten; other settings are kept.
 
@@ -96,6 +96,8 @@ The datastore is not backed up: after a restore the clients reconnect and re-enr
 
 Copy the file to the host, e.g. `scp pk@<stack-IP>:Cybersecurity_Stack/velociraptor/data/enrollment/<file> .`. The installers contain no private key, but keep them internal – the nonce in them lets any device enroll.
 
+The deb / rpm contain the statically linked (musl) client, so they run on any distribution regardless of the glibc version (the standard build needs glibc 2.38+ and fails on Debian 12, Ubuntu 22.04, RHEL 8/9).
+
 Result: Windows service `Velociraptor` (`C:\Program Files\Velociraptor\`), Linux service `velociraptor_client`. The client appears in the GUI after 1–2 minutes.
 
 **macOS / ARM Linux:** download the matching binary of the **same version** as `version.conf` from the [release page](https://github.com/Velocidex/velociraptor/releases) (`velociraptor-v<version>-darwin-arm64.gz` / `-darwin-amd64.gz` / `-linux-arm64.gz`), unpack it (`gunzip`), copy `client.config.yaml` next to it and run:
@@ -112,18 +114,21 @@ macOS: grant **Full Disk Access** to `/usr/local/bin/velociraptor` (System Setti
 | Task | How |
 |---|---|
 | upgrade clients after a server update | deploy the new installers like the first time – the MSI and the packages upgrade in place and keep the client ID |
+| re-install the same version (rebuilt installer) | Linux: `sudo apt install --reinstall ./<deb>` / `sudo dnf reinstall ./<rpm>` – a plain install skips it as "already the newest version"; Windows: uninstall first |
 | remove a client | Windows: uninstall `Velociraptor` in Apps (or `msiexec /x <msi> /qn`); Linux: `sudo apt remove velociraptor-client` / `sudo dnf remove velociraptor-client`; then in the GUI: client → `Delete client` |
 | client moved to a new server (after `hard_reset.sh`) | uninstall, then install the new installer – the old client only trusts the old CA |
 | server address changed | change `SERVER_ADDRESS` in `.env` → `./restart.sh` (warns) → deploy the new installers to **all** clients before the old address stops working |
 
 ## 6. Server updates
 
-The release is pinned in `version.conf` (URL + SHA-256 of the Linux server binary and the Windows MSI). The Docker build and `client_installers.sh` refuse files with other digests.
+The release is pinned in `version.conf` (URL + SHA-256 of the Linux server binary and the Windows MSI). The Docker build and `lib/client_installers.sh` refuse files with other digests.
+
+**Sites:** nothing to do – `update_stack.sh` restarts Velociraptor when `version.conf` changed (`restart.sh` builds the new image, keeps keys and datastore, writes new installers; enrolled hosts update themselves). **SOC maintainer**, in the development repository:
 
 ```bash
 cd ~/Cybersecurity_Stack/velociraptor
-./update_version.sh            # latest release (or: ./update_version.sh v0.77.4)
-./restart.sh                   # builds the new image, keeps keys and datastore, new installers
+lib/update_version.sh            # latest release (or: lib/update_version.sh v0.77.4)
+./restart.sh                     # test
 git add version.conf && git commit -m "Velociraptor <version>"
 ```
 
@@ -131,15 +136,18 @@ Then upgrade the clients (5.2). Older clients keep working with a newer server; 
 
 ## 7. Scripts
 
-All scripts run in this folder as the uid 1000 user.
+Like every component: three scripts, run in this folder as the uid 1000 user ([ADMIN_HANDBOOK 7](../ADMIN_HANDBOOK.md#7-common-procedures)). Helpers in `lib/` are run by `restart.sh` and cron.
 
 | Script | Purpose |
 |---|---|
 | `initial_setup.sh [<server address>]` | first installation: writes `.env`, runs `restart.sh`. Refuses to run over an existing installation. |
-| `restart.sh` | build image, create / migrate data layout, generate (first run) or update the server config, set the admin password, start, wait until healthy, write client installers. Idempotent, no data loss. |
-| `client_installers.sh` | re-create the installers in `data/enrollment/` only |
-| `update_version.sh [<tag>]` | pin a new release in `version.conf` |
+| `restart.sh` | restart **and apply everything**: build image, data layout, server config (keys only on the first run), admin password, client installers, enrollment bundle. Run it after every settings change. Idempotent, no data loss. |
 | `hard_reset.sh [<server address>]` | delete **everything** (keys, datastore, `.env`) and install again – asks for `DELETE`. All clients must be reinstalled afterwards. |
+
+| `lib/` helper | Run by | Purpose |
+|---|---|---|
+| `client_installers.sh` | `restart.sh` | installers in `data/enrollment/` |
+| `update_version.sh [<tag>]` | SOC maintainer | pin a new release in `version.conf` (section 6) |
 
 Always use `restart.sh` instead of plain `docker compose up`: compose needs the release values from `version.conf`, which the scripts export.
 
@@ -149,9 +157,11 @@ Always use `restart.sh` instead of plain `docker compose up`: compose needs the 
 |---|---|
 | `restart.sh`: "Velociraptor is not healthy" | `docker compose logs velociraptor --tail 50`; port 8000 / 8889 already used (`sudo ss -ltnp \| grep -E ':8000\|:8889'`) |
 | `docker compose ...` fails with "run ./restart.sh (reads version.conf)" | compose was called directly – export the release first: `set -a; . ./version.conf; set +a` |
-| build fails with `sha256sum: WARNING` | download does not match `version.conf` – re-run `./update_version.sh` for the intended release, never edit the digest by hand |
+| build fails with `sha256sum: WARNING` | download does not match `version.conf` – re-run `lib/update_version.sh` for the intended release, never edit the digest by hand |
+| no client in the GUI after install | search for `all` (an empty search lists nothing); if the client is missing there: next row |
 | client does not appear in the GUI | from the client: `curl -k https://<server address>:8000/server.pem` must return a certificate; pfSense rules between VLANs; on Windows: `Get-Service Velociraptor` |
+| Linux client: `GLIBC_2.38 not found` in `journalctl -u velociraptor_client` | package from an older installation with the glibc build – `./restart.sh`, then on the host `sudo apt install --reinstall ./velociraptor_client_<version>_amd64.deb` |
 | client connects but is rejected (logs: certificate / nonce errors) | client from an older installation (other CA) – reinstall with the current installer |
-| installers missing / old | `./client_installers.sh`, build log: `data/cache/client_installers.log` |
+| installers missing / old | `./restart.sh`, build log: `data/cache/client_installers.log` |
 | forgot the admin password | `grep ADMIN_PASSWORD .env` – `restart.sh` resets the GUI password to this value |
 | `initial_setup.sh` aborts: already installed | use `./restart.sh`, or `./hard_reset.sh` to start over |

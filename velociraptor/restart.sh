@@ -108,6 +108,7 @@ if [ "$(docker inspect -f '{{.State.Health.Status}}' velociraptor 2>/dev/null)" 
   exit 1
 fi
 
-./client_installers.sh
+lib/client_installers.sh
+../enrollment/build_bundle.sh --quiet || echo "WARNING: enrollment bundle not rebuilt - run ../enrollment/build_bundle.sh"
 echo
 echo "Velociraptor ${VELOCIRAPTOR_VERSION}: GUI https://${SERVER_ADDRESS}:8889/  (user ${ADMIN_USER}, password: grep ADMIN_PASSWORD .env)"
