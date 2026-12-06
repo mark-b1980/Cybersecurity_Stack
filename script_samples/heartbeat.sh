@@ -10,7 +10,7 @@
 # (host down, internet down, cron broken).
 #
 # Only the status text below leaves the site - no log data.
-# Run hourly from cron (see crontab.sample). Exit code 0 = all OK.
+# Activate: copy to scripts/heartbeat.sh - /etc/cron.d/soc-stack runs it hourly. Exit code 0 = all OK.
 # ---------------------------------------------------------------
 set -uo pipefail
 
@@ -21,7 +21,7 @@ HB_TYPE="healthchecks"                                  # healthchecks | kuma
 HB_URL="https://hc.soc.example/ping/00000000-0000-0000-0000-000000000000"
 # Uptime Kuma: push URL WITHOUT parameters, e.g. https://kuma.soc.example/api/push/AbCdEf123
 STACK="$HOME/Cybersecurity_Stack"
-COMPOSE_PROJECTS="elk gvm velociraptor"                 # folders with a docker-compose.yml
+COMPOSE_PROJECTS="elk gvm velociraptor glpi"                 # folders with a docker-compose.yml
 IGNORE_SERVICES=""                                      # services to skip entirely (space-separated)
 DISK_MAX_PCT=85                                         # alarm above this usage
 DISK_PATHS="/ $STACK"                                   # filesystems to check
@@ -38,10 +38,12 @@ if docker info >/dev/null 2>&1; then ok "docker daemon"; else fail "docker daemo
 for p in $COMPOSE_PROJECTS; do
   dir="$STACK/$p"
   [[ -f "$dir/docker-compose.yml" ]] || { fail "$p: docker-compose.yml missing"; continue; }
-  if ! expected=$(cd "$dir" && docker compose config --services 2>/dev/null) || [[ -z "$expected" ]]; then
+  # components with pinned versions (velociraptor, glpi) need version.conf exported for compose
+  dc() { (cd "$dir" && set -a && { [[ ! -f version.conf ]] || . ./version.conf; } && set +a && docker compose "$@"); }
+  if ! expected=$(dc config --services 2>/dev/null) || [[ -z "$expected" ]]; then
     fail "$p: compose config invalid (.env missing?)"; continue
   fi
-  states=$(cd "$dir" && docker compose ps -a --format '{{.Service}}|{{.State}}|{{.ExitCode}}|{{.Health}}' 2>/dev/null)
+  states=$(dc ps -a --format '{{.Service}}|{{.State}}|{{.ExitCode}}|{{.Health}}' 2>/dev/null)
   bad=0
   for svc in $expected; do
     [[ " $IGNORE_SERVICES " == *" $svc "* ]] && continue
@@ -58,8 +60,8 @@ for p in $COMPOSE_PROJECTS; do
 done
 
 # 3. Elasticsearch snapshot of last night (also proves ES is reachable)
-if [[ -x "$STACK/elk/snapshot_status.sh" ]]; then
-  out=$("$STACK/elk/snapshot_status.sh" 2>&1); rc=$?; out=$(tail -1 <<<"$out")
+if [[ -x "$STACK/elk/lib/snapshot_status.sh" ]]; then
+  out=$("$STACK/elk/lib/snapshot_status.sh" 2>&1); rc=$?; out=$(tail -1 <<<"$out")
   if [[ $rc -eq 0 ]]; then ok "elk snapshot: ${out#OK: }"; else fail "elk snapshot: $out"; fi
 fi
 

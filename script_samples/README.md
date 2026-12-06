@@ -1,10 +1,9 @@
 # Script Samples
 
-Templates to copy and adapt per client. They are not run automatically.
+Templates to copy into `scripts/` and adapt per client. They are not run until copied. Scheduled jobs of the stack itself are installed by `setup_on_debian_13.sh` (`/etc/cron.d/soc-stack`).
 
 | File | Purpose |
 |---|---|
-| [`crontab.sample`](crontab.sample) | Cron file for `/etc/cron.d/` on Debian 13: daily log download, snapshot check, Docker cleanup |
 | [`heartbeat.sh`](heartbeat.sh) | Hourly check of all services; sends a sign of life with a short status report to the SOC |
 | [`fetch_webhost_logs.sh`](fetch_webhost_logs.sh) + [`webhosts.conf.sample`](webhosts.conf.sample) | Downloads all new web server access logs from **one or more** web hosting accounts (each with any number of domains)## fetch_webhost_logs.sh
 
@@ -23,7 +22,7 @@ Downloads **all new** access log files of every configured hosting account (an a
    ./fetch_webhost_logs.sh             # all accounts
    ./fetch_webhost_logs.sh kas-main    # one account
    ```
-4. Add it to cron (see `crontab.sample`, daily).
+4. Copy it to `scripts/` (`chmod +x`) – every executable script there runs daily at 03:00 (`/etc/cron.d/soc-stack`).
 5. Check in Kibana: data view **Web server** (`logs-apache.access-*`), field `url.domain` lists all websites.
 
 **No double indexing:** every downloaded remote file name is recorded in `elk/data/ingest/filebeat/.fetched_<account>`. The **first run downloads the whole history** on the web host, every later run only files that are not in the list. Files changed within the last 60 minutes (today's log that is still written) are skipped until the next run. To re-import an account from scratch, delete its `.fetched_<account>` file (and the indexed data in Kibana first, otherwise it is indexed twice).
@@ -50,14 +49,14 @@ The SOC runs a **push monitor** ("dead man's switch") per client – recommended
 
 Only an outbound HTTPS request with the status text leaves the site – no inbound port, no log data.
 
-**Checks:** Docker daemon; every service of the compose projects running and healthy (one-shot containers that exited with code 0 count as OK); last Elasticsearch snapshot (via `elk/snapshot_status.sh`, also proves ES is reachable); disk usage; ufw active.
+**Checks:** Docker daemon; every service of the compose projects running and healthy (one-shot containers that exited with code 0 count as OK); last Elasticsearch snapshot (via `elk/lib/snapshot_status.sh`, also proves ES is reachable); disk usage; ufw active.
 
 **Setup per client:**
 
 1. At the SOC: create a check named after the client, period **1 hour**, grace time **15 minutes**, and attach the SOC's notification channel.
 2. On the client host: set `CLIENT`, `HB_TYPE`, `HB_URL` and `COMPOSE_PROJECTS` in the configuration block.
 3. Test manually: `./heartbeat.sh` prints the report and exits with `0` if everything is OK.
-4. Add it to cron (see `crontab.sample`, minute 5 of every hour).
+4. Copy it to `scripts/heartbeat.sh` (`chmod +x`) – `/etc/cron.d/soc-stack` runs it at minute 5 of every hour once it is there.
 
 Example report:
 
