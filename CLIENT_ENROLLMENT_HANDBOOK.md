@@ -121,7 +121,7 @@ In this order, each step only if needed (log: `C:\ProgramData\SOC\Enrollment\enr
 
 1. Installs itself to `C:\ProgramData\SOC\Enrollment\` (SYSTEM + Administrators only) and runs the newest version from the stack.
 2. Site CA certificates → `Local Computer` → `Trusted Root Certification Authorities`.
-3. Elastic Agent (`elastic-enroll.ps1` from `elk/agent_enrollment.sh`) – only if not installed.
+3. Elastic Agent (`elastic-enroll.ps1` from `elk/lib/agent_enrollment.sh`) – only if not installed.
 4. Velociraptor MSI, GLPI Agent MSI – installed, or updated when the stack has a new version.
 5. Sysmon64 (signature must be Microsoft's) with the repo config; config updates are applied.
 6. Hardening: ASR rules in `ASR_MODE`, `additional_hardening.ps1` (every run).

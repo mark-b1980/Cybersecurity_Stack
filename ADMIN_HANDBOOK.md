@@ -79,6 +79,7 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | GLPI passwords (admin `glpi`, agent inventory, database), address, time zone | `glpi/.env` | no – store in the password manager |
 | GLPI data | `glpi/data/glpi` (config + `glpicrypt.key`, documents), `glpi/data/certs` (CA), `glpi/data/backup/db` (daily dumps) – back up; `glpi/data/live` (database – never copy) | no |
 | Pinned GLPI / MariaDB / agent versions | `glpi/version.conf` | yes |
+| Pinned Elastic Stack version | `elk/version.conf` | yes |
 | NVD feed + reported findings of the vulnerable-software hunt | `elk/data/hunts/vulnerable-software/` | no |
 | state of the unknown-device and support-end hunts, endoflife.date cache | `elk/data/hunts/unknown-devices/`, `elk/data/hunts/support-end/` | no |
 | BitLocker key escrow: private key / received keys | `glpi/data/keys/escrow.key` (secret – back up + password manager), `glpi/data/escrow/` | no |
@@ -88,7 +89,7 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 ## 3. Deploying a new site
 
 1. Size the host: [ELK README 0.1](elk/README.md#01-host-sizing-single-host).
-2. `sudo ./setup_on_debian_13.sh` – packages, ufw ports, sudo, daily script cron (`/etc/cron.d/soc-scripts`).
+2. `sudo ./setup_on_debian_13.sh` – packages, ufw ports, sudo and **all scheduled jobs** (`/etc/cron.d/soc-stack`, section 4).
 3. SSH with key + TOTP: `sudo ./host_hardening/ssh_mfa.sh` ([guide](host_hardening/README.md)).
 4. `cd elk && ./initial_setup.sh` – asks for the log retention (default 90 days), guest networks, DNS servers, allowed scanners, the **home countries** of the site (`AT`, `DE`, `CH` …: VPN logins from other countries alert) and the optional threat intel keys, then installs and configures ELK completely (takes 10–15 min). The password is printed at the end.
 5. Continue with the deployment playbook: [ELK README 0](elk/README.md#0-deployment-playbook-new-client-site) (pfSense logging, switches, agents, backup).
@@ -103,15 +104,15 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | Time | What |
 |---|---|
 | every 5 min – 1 h | detection rules (~320 enabled) |
-| hourly ¹ | heartbeat to the SOC (`script_samples/heartbeat.sh`) |
+| hourly | heartbeat to the SOC – once activated (`scripts/heartbeat.sh`, finishing step) |
 | 00:30 UTC | Elasticsearch snapshot (`daily-snapshots`) |
-| 01:00 ¹ | GLPI database dump (`glpi/backup_db.sh`, 14 days) |
+| 01:00 | GLPI database dump (`glpi/lib/backup_db.sh`, 14 days) |
 | 03:00 | all scripts in `scripts/`: web log download, `glpi-siem-export.py` (inventory → SIEM, BitLocker keys → GLPI), `hunt-accessed-before-blocked.py`, `hunt-new-admin-conn.py`, `hunt-new-devices.py`, `hunt-support-end.py`, `hunt-unknown-devices.py`, `hunt-vulnerable-software.py`, `check_ssh_mfa.sh` |
 | on the hosts: daily + at startup | `SOC Enrollment` / `soc-enroll.timer` (install / update agents from the bundle), `SOC Baseline` / `soc-baseline.timer` (baseline check) – report only changes |
-| 07:00 ¹ | snapshot check (`elk/snapshot_status.sh`) |
-| 1st of month ¹ | `detection_rules.sh` (rule updates, summer / winter time for work hours) |
+| 07:00 | snapshot check (`elk/lib/snapshot_status.sh`) |
+| 1st of month | detection rules re-applied (prebuilt rule updates, summer / winter time for work hours) |
 
-¹ needs the cron file from `script_samples/crontab.sample` in `/etc/cron.d/` (adjust user and path).
+All jobs are in one cron file, `/etc/cron.d/soc-stack`, written by `setup_on_debian_13.sh`; jobs of components that are not installed are skipped.
 
 **Manual, daily (5–10 min):** Kibana → `Security` → `Alerts` → work through new alerts (section 6), then mark them `Acknowledged` / `Closed`.
 
@@ -121,15 +122,12 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 |---|---|---|
 | weekly | rule health | `Security` → `Rules` → `Rule monitoring`: failed rules, rules without data |
 | weekly | noisy rules | Alerts grouped by rule name → tune (section 6.3) |
-| monthly | stack update | Debian `apt upgrade`, then `./update_stack.sh` (new rules, scripts, pinned versions; section 11) |
-| monthly | ELK version | `STACK_VERSION` in `elk/initial_setup.sh` / `.env` → `./restart.sh` (check that all images exist first) |
-| monthly | Velociraptor | `cd velociraptor && ./update_version.sh && ./restart.sh`, commit `version.conf`, deploy the new client installers ([README 6](velociraptor/README.md#6-server-updates)) |
-| monthly | GLPI + agent | `cd glpi && ./update_version.sh && ./restart.sh` (dumps the database first), commit `version.conf`, deploy new agent installers if the agent changed ([README 7](glpi/README.md#7-updates)) |
+| monthly | stack update | Debian `apt upgrade`, then `./update_stack.sh` – new rules, hunts and the versions of ELK, GLPI and Velociraptor pinned by the SOC (section 11) |
 | monthly | vulnerable software | data view `Vulnerabilities`, newest day: hosts with open findings – follow up on old ones with the site |
 | monthly | support end | data view `Support end (OS, software, hardware)`, newest day: plan replacements / upgrades with the site |
 | monthly | endpoint baseline | Discover: `winlog.provider_name : "SOC-Baseline"` / `process.name : "soc-baseline"` – hosts still not compliant (BitLocker, LAPS) |
 | monthly | Elastic integrations | Kibana → `Integrations` → `Installed` → upgrade available |
-| monthly | backup | `elk/snapshot_status.sh`, UrBackup / TrueNAS reports |
+| monthly | backup | `elk/lib/snapshot_status.sh`, UrBackup / TrueNAS reports |
 | quarterly | restore test | [ELK README 4](elk/README.md#4-restore) – restore a snapshot to a test system |
 | quarterly | review site values | `custom_vars.conf`, `ADMIN_SOURCES`, excluded destinations, `HOME_COUNTRIES`, `INVENTORY_EXCLUDED`, `LAPS_EXCEPTION` – still valid? |
 | quarterly | inventory reconciliation | data view `Devices not in the inventory` + GLPI: every device known, decommissioned ones removed |
@@ -156,7 +154,7 @@ Rule "SOC - Stack message received" fires for **every** message on port 5142. Th
 | `hunt-new-devices` | unknown device on the network | identify (MAC manufacturer, host name, switch port), confirm with the site |
 | `hunt-new-admin-conn` | new admin connection between hosts | expected admin work? otherwise isolate and investigate the source |
 | `ssh-mfa` | SSH MFA not active on the stack host | `sudo ./host_hardening/ssh_mfa.sh` |
-| `glpi-backup` | GLPI database dump failed | `cd glpi && ./backup_db.sh` and read the error (container `glpi-db` running? disk full?) |
+| `glpi-backup` | GLPI database dump failed | `glpi/lib/backup_db.sh` and read the error (container `glpi-db` running? disk full?) |
 | `soc-run-scripts` | a daily script failed | run it manually (path is in the message) |
 | `update-stack` | `update_stack.sh` stopped (local change of a tracked file, `git pull` failed) or a component restart failed | read the message; section 11 |
 | anything else | a host forwards its whole syslog to 5142 | remove the forward on that host (e.g. old rsyslog config) |
@@ -212,7 +210,7 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 | site without AD (no LAPS possible) | `LAPS_EXCEPTION` in `enrollment/site/enroll.conf` ([enrollment handbook 6](CLIENT_ENROLLMENT_HANDBOOK.md#6-local-administrator-passwords-laps-or-documented-exception)) | baseline reports LAPS as compliant | everything |
 | prebuilt rule useless at this site | exact rule name in `elk/detection_rules/disabled_rules.site.conf` (client file, section 11) | rule stays disabled | everything |
 
-**Apply changes:** after editing `elk/detection_rules/custom_vars.conf` or `disabled_rules.site.conf` run `cd ~/Cybersecurity_Stack/elk && ./detection_rules.sh`. The hunts read the same file on their next run – nothing to apply for them. Values are space-separated; a `#` starts a comment.
+**Apply changes:** after editing `elk/detection_rules/custom_vars.conf` or `disabled_rules.site.conf` restart ELK: `cd ~/Cybersecurity_Stack/elk && ./restart.sh`. The hunts read the same file on their next run – nothing to apply for them. Values are space-separated; a `#` starts a comment.
 
 **Kibana rule exception (one rule only):**
 
@@ -221,53 +219,36 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 3. Condition, e.g. `source.ip` `is` `192.168.2.5` – for NetFlow rules use `netflow.ipv4_src_addr` / `netflow.ipv4_dst_addr`. Several values: operator `is one of`.
 4. Optional: `Close all alerts that match this exception` → `Add rule exception`.
 
-Exceptions on own rules are kept when `detection_rules.sh` re-imports the rules (restart). A `hard_reset.sh` deletes them – permanent site exclusions therefore belong in the config files above.
+Exceptions on own rules are kept when `restart.sh` re-imports the rules. A `hard_reset.sh` deletes them – permanent site exclusions therefore belong in the config files above.
 
 **Never** only disable a rule in the UI – the next restart enables it again.
 
 ## 7. Common procedures
 
-**Whole stack:** `cd ~/Cybersecurity_Stack && ./update_stack.sh` – pull the newest version and restart every installed component (section 11). `./update_stack.sh --no-pull` restarts everything without pulling; `--only glpi` one component.
+**Every component works the same way.** Each folder (`elk/`, `glpi/`, `velociraptor/`, `gvm/`) has exactly three scripts – run them inside the folder as the uid 1000 user:
 
-All ELK commands run in `~/Cybersecurity_Stack/elk` as the uid 1000 user.
-
-| Task | Command |
+| Script | What it does |
 |---|---|
-| restart ELK (maintenance, config change) | `./restart.sh` – also re-applies Kibana setup and rules, no data loss |
-| start from scratch (deletes **all** ELK data incl. snapshots) | `./hard_reset.sh` – asks you to type `DELETE` |
-| restore a snapshot | `./restore_snapshot.sh` ([README 4](elk/README.md#4-restore)) |
-| check the last snapshot | `./snapshot_status.sh` |
-| re-apply detection rules only | `./detection_rules.sh` |
-| re-apply integrations, agent policies, data views only | `./kibana_setup.sh` |
-| ELK password | `grep ELASTIC_PASSWORD .env` |
-| container status / logs | `docker compose ps` · `docker compose logs <service> --tail 50` |
+| `./initial_setup.sh` | first installation: asks for the site values, writes `.env`, runs `restart.sh`. Refuses to run over an existing installation. |
+| `./restart.sh` | restart **and** apply everything: changed settings (`.env`, `custom_vars.conf`, `disabled_rules.site.conf`, `enrollment/site/`), rules, Kibana setup, installers, enrollment bundle. Idempotent, no data loss. **After any change: restart the component.** |
+| `./hard_reset.sh` | delete the component completely and install it again – asks you to type `DELETE`. Agents / clients of it must be re-enrolled. |
+
+The whole stack: `cd ~/Cybersecurity_Stack && ./update_stack.sh` – pulls the newest version and restarts what changed (section 11).
+
+Helpers in `<component>/lib/` are run by `restart.sh` and cron – not needed day to day. The few you may need by hand:
+
+| Rare task | Command |
+|---|---|
+| restore an ELK snapshot | `elk/lib/restore_snapshot.sh [<snapshot>]` ([ELK README 4](elk/README.md#4-restore)) |
+| check the last ELK snapshot | `elk/lib/snapshot_status.sh` (cron does it daily at 07:00) |
+| GLPI database dump before a risky change | `glpi/lib/backup_db.sh before-change` (`restart.sh` dumps anyway) |
+| restore the GLPI database | [GLPI README 4](glpi/README.md#4-restore) |
+| BitLocker recovery key of a PC (sites without AD) | `glpi/lib/bitlocker_keys.py show <computer>` · list: `glpi/lib/bitlocker_keys.py list` ([GLPI README 5.4](glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)) |
+| passwords | `grep PASSWORD <component>/.env` (stored in the password manager) |
+| container status / logs | `docker compose ps` · `docker compose logs <service> --tail 50` in the folder (GLPI / Velociraptor: `set -a; . ./version.conf; set +a` first) |
 | rule status from the shell | see below |
 
-Velociraptor commands run in `~/Cybersecurity_Stack/velociraptor` (uid 1000 user), details in the [Velociraptor README](velociraptor/README.md#7-scripts):
-
-| Task | Command |
-|---|---|
-| restart / apply `.env` changes (no data loss) | `./restart.sh` – also resets the admin password to `.env` and re-creates the client installers |
-| re-create the client installers only | `./client_installers.sh` |
-| update to a new release | `./update_version.sh && ./restart.sh`, commit `version.conf` |
-| start from scratch (new keys, **all clients must be reinstalled**) | `./hard_reset.sh` |
-| admin password | `grep ADMIN_PASSWORD .env` |
-| container status / logs | `docker compose ps` · `docker compose logs velociraptor --tail 50` (run `set -a; . ./version.conf; set +a` first) |
-
-GLPI commands run in `~/Cybersecurity_Stack/glpi` (uid 1000 user), details in the [GLPI README](glpi/README.md#8-scripts):
-
-| Task | Command |
-|---|---|
-| restart / apply `.env` changes (no data loss) | `./restart.sh` – dumps the database first, re-applies URL, time zone, admin password, inventory authentication, re-creates the agent installers |
-| database dump now | `./backup_db.sh before-change` |
-| re-create the agent installers only | `./agent_installers.sh` |
-| rebuild the enrollment bundle (after changing `enrollment/site/`) | `../enrollment/build_bundle.sh` |
-| BitLocker recovery key of a PC (sites without AD) | `./bitlocker_keys.py show <computer>` · list: `./bitlocker_keys.py list` ([README 5.4](glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)) |
-| update GLPI / agent | `./update_version.sh && ./restart.sh`, commit `version.conf` |
-| restore the database | [GLPI README 4](glpi/README.md#4-restore) |
-| start from scratch (deletes inventory, tickets, documents, dumps; **all agents must be reinstalled**) | `./hard_reset.sh` |
-| admin password | `grep ADMIN_PASSWORD .env` |
-| container status / logs | `set -a; . ./version.conf; set +a; docker compose ps` · `docker compose logs glpi --tail 50` |
+New versions of GLPI, the GLPI Agent and Velociraptor are pinned by the SOC in the repository (`lib/update_version.sh` in the development repository, `version.conf` committed) and arrive at the sites with `update_stack.sh`.
 
 ```bash
 P=$(grep ^ELASTIC_PASSWORD= .env | cut -d= -f2-)
@@ -302,11 +283,11 @@ Details, prerequisites (ports 8220 / 9200, `artifacts.elastic.co`) and mass depl
 
 | Task | How |
 |---|---|
-| re-create the scripts manually | `cd elk && ./agent_enrollment.sh`; print one: `./agent_enrollment.sh windows` |
+| re-create the scripts | `cd elk && ./restart.sh` (print one: `lib/agent_enrollment.sh windows`) |
 | remove / replace a host | Kibana → `Fleet` → `Agents` → agent → `Unenroll`; on the host `elastic-agent uninstall` |
-| enrollment token leaked | Kibana → `Fleet` → `Enrollment tokens` → revoke + create a new one for the policy → `./agent_enrollment.sh` |
+| enrollment token leaked | Kibana → `Fleet` → `Enrollment tokens` → revoke + create a new one for the policy → `cd elk && ./restart.sh` |
 | Sysmon data missing | Sysmon not installed on the host – the agent only reads its log |
-| enable prebuilt rules for a new data source (AD, M365, Elastic Defend, …) | remove the `#` in `elk/detection_rules/enabled_tags.conf` → `./detection_rules.sh` |
+| enable prebuilt rules for a new data source (AD, M365, Elastic Defend, …) | remove the `#` in `elk/detection_rules/enabled_tags.conf` → restart ELK |
 
 ### 8.2 Network and pfSense
 
@@ -322,14 +303,14 @@ Details, prerequisites (ports 8220 / 9200, `artifacts.elastic.co`) and mass depl
 
 | Task | How |
 |---|---|
-| add an own rule | build + test in Kibana → `Export rule` → line into `elk/detection_rules/custom/*.ndjson` (`rule_id` prefix `pentest-experts-com-`, tag `SOC Custom`, site values as `{{NAME}}` + entry in `custom_vars.conf.sample`) → `./detection_rules.sh` ([README 7](elk/README.md#7-detection-rules)) |
+| add an own rule | build + test in Kibana → `Export rule` → line into `elk/detection_rules/custom/*.ndjson` (`rule_id` prefix `pentest-experts-com-`, tag `SOC Custom`, site values as `{{NAME}}` + entry in `custom_vars.conf.sample`) → restart ELK ([README 7](elk/README.md#7-detection-rules)) |
 | add a rule for **this client only** | same, but into `elk/detection_rules/custom/site-<name>.ndjson` (`rule_id` prefix `site-`) – never into the `pentest-experts-com-*` files (section 11) |
-| remove an own rule | delete its line from the `.ndjson` → `./detection_rules.sh` deletes it in Kibana |
-| change work hours (VPN off-hours rule) | `WORK_DAYS`, `WORK_START`, `WORK_END`, `TIMEZONE` in `elk/detection_rules/custom_vars.conf` → `./detection_rules.sh`; 24/7 site: `WORK_DAYS=none` |
+| remove an own rule | delete its line from the `.ndjson` → restart ELK (deletes it in Kibana) |
+| change work hours (VPN off-hours rule) | `WORK_DAYS`, `WORK_START`, `WORK_END`, `TIMEZONE` in `elk/detection_rules/custom_vars.conf` → restart ELK; 24/7 site: `WORK_DAYS=none` |
 | run a hunt manually / over more days | `~/Cybersecurity_Stack/scripts/hunt-<name>.py --dry-run` (no alerts, no state change); `hunt-accessed-before-blocked.py --dry-run --days 14` |
 | re-learn a hunt baseline | delete `elk/data/hunts/<hunt>/` (state) – the next run learns again without alerts |
 | add / remove a daily script | copy it into `scripts/` and make it executable (`chmod +x`) – runs at 03:00; remove it or `chmod -x` to stop |
-| threat intel keys | `ABUSECH_AUTH_KEY` / `OTX_API_KEY` in `elk/.env` → `./kibana_setup.sh && ./detection_rules.sh` ([README 7.2](elk/README.md#72-threat-intelligence-abusech-alienvault-otx)) – check the providers' terms for commercial use |
+| threat intel keys | `ABUSECH_AUTH_KEY` / `OTX_API_KEY` in `elk/.env` → restart ELK ([README 7.2](elk/README.md#72-threat-intelligence-abusech-alienvault-otx)) – check the providers' terms for commercial use |
 
 ### 8.4 Web host logs (websites at a hosting provider)
 
@@ -368,7 +349,7 @@ From then on it runs daily with all scripts in `scripts/`. Already downloaded fi
 
 | Task | How |
 |---|---|
-| ELK update | set `STACK_VERSION` in `elk/initial_setup.sh` and `elk/.env` (check that all images exist: `docker manifest inspect docker.elastic.co/beats/filebeat:<version>`) → `./restart.sh` |
+| ELK version | pinned in `elk/version.conf` by the SOC – arrives with `./update_stack.sh` (section 11) |
 | change the log retention | `LOG_RETENTION_DAYS` in `elk/.env` → `./restart.sh` – applies to all existing logs ([README 1.1](elk/README.md#11-log-retention)) |
 | more memory for Elasticsearch / Kibana | `ES_MEM_LIMIT` / `KB_MEM_LIMIT` in `elk/.env` → `./restart.sh` ([sizing](elk/README.md#01-host-sizing-single-host)) |
 | stack host disk filling up | check `df -h`, `du -sh elk/data/*`; snapshots are kept 7 days; old Docker images: `docker image prune -af` |
@@ -383,9 +364,9 @@ From then on it runs daily with all scripts in `scripts/`. Already downloaded fi
 | log files (application, export, one-off import) | Filebeat input with its own data stream in `elk/filebeat.yml`, files into `elk/data/ingest/filebeat/` | [ELK README 2.6 A](elk/README.md#26-adding-a-log-source) |
 | quick one-off file import | drop the file into `elk/data/ingest/logstash/` → `logs-ingest.file-default` | same |
 | device that only speaks syslog | existing port if the class fits (switch / AP → 5143), otherwise a new port in `logstash.conf`, `docker-compose.yml` and ufw | [ELK README 2.6 B](elk/README.md#26-adding-a-log-source) |
-| server with Elastic Agent (IIS, SQL Server, …) | add the integration to the agent policy in `kibana_setup.sh` | [ELK README 2.6 C](elk/README.md#26-adding-a-log-source) |
+| server with Elastic Agent (IIS, SQL Server, …) | add the integration to the agent policy in `elk/lib/kibana_setup.sh` | [ELK README 2.6 C](elk/README.md#26-adding-a-log-source) |
 
-After adding a source: data view in `kibana_setup.sh`, row in the source table ([ELK README 2.1](elk/README.md#21-overview)) and this handbook if operators need to know it.
+After adding a source: data view in `elk/lib/kibana_setup.sh`, row in the source table ([ELK README 2.1](elk/README.md#21-overview)) and this handbook if operators need to know it.
 
 ### 8.7 Velociraptor (forensics on endpoints)
 
@@ -453,7 +434,7 @@ Linux packages are not checked by the hunt (distributions backport fixes, versio
 
 | Symptom | Cause / fix |
 |---|---|
-| no prebuilt rules after install | `detection_rules.sh` output shows an `ERROR` – check Kibana internet access (`epr.elastic.co`), run `./detection_rules.sh` again |
+| no prebuilt rules after install | the `restart.sh` output shows an `ERROR` at the detection rules – check Kibana internet access (`epr.elastic.co`), restart ELK again |
 | Kibana container exits (code 134) | out of memory – `KB_MEM_LIMIT` in `.env` at least `2g`, `./restart.sh` |
 | many rules with "Unable to find matching indices" | the data source is not connected yet (e.g. no agents) – expected |
 | no pfSense data | pfSense remote syslog to `<stack-IP>:5141`, contents `Everything` ([README 2.3](elk/README.md#23-pfsense--step-by-step)) |
@@ -464,7 +445,7 @@ Linux packages are not checked by the hunt (distributions backport fixes, versio
 | ES\|QL error "no viable alternative" | reserved word as column name (`first`, `last`, `minute`, …) – rename it |
 | `initial_setup.sh` aborts: `.env` exists | ELK is already installed – use `./restart.sh`, or `./hard_reset.sh` to start over |
 | Velociraptor client not in the GUI | from the client `curl -k https://<stack-IP>:8000/server.pem`; pfSense rules for TCP 8000; reinstalled stack → client still has the old CA, reinstall it ([README 8](velociraptor/README.md#8-troubleshooting)) |
-| Linux Velociraptor client: `GLIBC_2.38 not found` | old installer – `cd velociraptor && ./client_installers.sh`, on the host `sudo apt install --reinstall ./velociraptor_client_<version>_amd64.deb` |
+| Linux Velociraptor client: `GLIBC_2.38 not found` | old installer – `cd velociraptor && ./restart.sh`, on the host `sudo apt install --reinstall ./velociraptor_client_<version>_amd64.deb` |
 | GLPI agent: `authentication required, wrong credentials` / certificate error | agent from an older installation (other password / CA) – run the current installer again ([GLPI README 9](glpi/README.md#9-troubleshooting)) |
 | no `GLPI inventory` data in Kibana | GLPI not running at 03:00, or no agents yet – `scripts/glpi-siem-export.py --dry-run` |
 | `hunt-vulnerable-software.py` fails (`soc-run-scripts` alert) | NVD API not reachable / rate limit – run it manually; it retries 5 × and keeps the cached feed |
@@ -479,7 +460,7 @@ Linux packages are not checked by the hunt (distributions backport fixes, versio
 - Secrets: `elk/.env`, `velociraptor/.env`, `velociraptor/data/config/` (CA and server keys), `glpi/.env`, `glpi/data/certs/`, `glpi/data/keys/` (decrypts the escrowed BitLocker keys), the GLPI agent install scripts, `glpi/data/enrollment/ENROLL-COMMANDS.txt`, `enrollment/site/` and all `custom_vars.conf` are git-ignored – never commit them; the repository is public.
 - Velociraptor GUI (8889) only from the admin network – enforce on the pfSense, Docker ports bypass ufw ([README 2](velociraptor/README.md#2-ports-and-network)).
 - Only outbound connections leave the site: alerts / status (SOC), Elastic package registry, threat intel feeds, block lists, NVD API (generic queries only – no inventory data), GitHub / Docker Hub for pinned releases. No inbound ports from the internet.
-- Enrollment tokens (output of `agent_enrollment.sh`) are secrets – delete copies after use.
+- Enrollment tokens (in `elk/data/enrollment/` and the enrollment bundle) are secrets – delete copies after use.
 
 ## 11. Updating the stack and client customizations
 
@@ -493,12 +474,11 @@ cd ~/Cybersecurity_Stack
 ```
 
 1. Stops if a tracked file was changed on this host (names the file, reports to the SIEM) – nothing is overwritten.
-2. `git pull --ff-only`, shows the new commits; continues with the new version of itself if the update changed it.
-3. Finds **every folder with a `docker-compose.yml`** – new components are picked up without a list. Installed ones (with `.env`) are restarted: ELK first (rules, data views, retention), then the others with their own `restart.sh` (else `management_scripts/restart.sh`). New, not installed components are listed with their install command.
-4. Rebuilds the enrollment bundle – enrolled hosts update their agents within a day.
-5. Errors are reported to the SIEM (`process.name` `update-stack`).
-
-Options: `--no-pull` (restart only), `--only <folder>` (one component).
+2. `git pull --ff-only`, shows the new commits.
+3. Restarts each **installed component whose folder changed** – usually only ELK (rules, data views, settings); the other components change rarely. New hunts and daily scripts in `scripts/` need nothing – cron runs them.
+4. A **new component** is only listed – an admin installs it (`cd <folder> && ./initial_setup.sh`).
+5. Enrollment changes rebuild the bundle – enrolled hosts update their agents within a day.
+6. Errors are reported to the SIEM (`process.name` `update-stack`).
 
 **Where client customizations go:**
 
