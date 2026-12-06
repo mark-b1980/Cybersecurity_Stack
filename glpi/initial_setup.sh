@@ -26,9 +26,12 @@ if [ -z "$SERVER_ADDRESS" ]; then
   SERVER_ADDRESS="${SERVER_ADDRESS:-$DEFAULT}"
 fi
 NETS="$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth)/ {print $4}' | paste -sd' ')"
-echo "Network discovery scans these networks daily (ping, ARP, SNMP) and adds the devices to GLPI."
-echo "This host is in: ${NETS:-?}. Add the other networks / VLANs (CIDR or first-last), 'off' = no discovery."
-read -r -p "Networks to discover [Enter = this host's networks]: " ND_RANGES
+DNS="$(sed -n 's/^DNS_SERVERS=\([^#]*\).*/\1/p' ../elk/detection_rules/custom_vars.conf 2>/dev/null | xargs)"
+echo "Network discovery scans the site's networks daily (ping, ARP, SNMP) and adds the devices to GLPI."
+echo "Default (Enter): the /24 of every pfSense IP in DNS_SERVERS (ELK custom_vars.conf: ${DNS:-not set})"
+echo "plus this host's networks (${NETS:-?}), without GUEST_NETWORKS."
+echo "Or enter the networks (CIDR or first-last, space-separated), 'off' = no discovery."
+read -r -p "Networks to discover [Enter = default]: " ND_RANGES
 TZ_HOST="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
 [ -n "$TZ_HOST" ] && [ "$TZ_HOST" != UTC ] || TZ_HOST=Europe/Vienna
 
@@ -45,7 +48,8 @@ INVENTORY_USER=inventory
 INVENTORY_PASSWORD=$(pw)
 DB_PASSWORD=$(pw)
 DB_ROOT_PASSWORD=$(pw)
-# Network discovery (README 5.5): CIDR or first-last, space-separated; empty = this host's networks; off = disabled
+# Network discovery (README 5.5): CIDR or first-last, space-separated; off = disabled;
+# empty = the /24 of every DNS_SERVERS IP (ELK custom_vars.conf) + this host's networks, without GUEST_NETWORKS
 NETDISCOVERY_RANGES="${ND_RANGES}"
 # SNMP credentials of the switches / printers / APs (glpi-netdiscovery --credentials, space-separated),
 # e.g. "version:2c,community:<site community>" or "version:3,username:glpi,authprotocol:sha,authpassword:<pw>"

@@ -39,7 +39,7 @@ Prerequisites: `setup_on_debian_13.sh` has run (Docker, ufw port 8443), ELK is i
 6. Log in: `https://<server address>:8443/`, user `glpi`. GLPI shows a setup checklist – the security items (default passwords, install folder) are already handled; optionally set the e-mail settings (`Setup` → `Notifications`).
 7. pfSense: allow TCP 8443 from all client networks to the stack host (agents); the web UI is protected by its login.
 8. Install the agent on all hosts (section 5.1). The computers appear under `Assets` → `Computers`.
-8b. Network discovery: networks to scan (asked by `initial_setup.sh`), site SNMP credentials in `.env`, pfSense rules for other VLANs – section 5.5. Devices without an agent appear the next morning.
+8b. Network discovery: networks to scan (asked by `initial_setup.sh`; default = all networks from the ELK `DNS_SERVERS`, so install ELK first), site SNMP credentials in `.env`, pfSense rules for other VLANs – section 5.5. Devices without an agent appear the next morning.
 9. Next night (03:00) the inventory is in the SIEM (data view `GLPI inventory`) and the vulnerable-software hunt runs; check with `scripts/glpi-siem-export.py --dry-run` the same day.
 
 ## 1. Folder layout – all data in `glpi/data/`
@@ -177,7 +177,7 @@ Settings in `.env` (then `./restart.sh`):
 
 | Value | Default | Meaning |
 |---|---|---|
-| `NETDISCOVERY_RANGES` | empty = the networks of the stack host | CIDR or `first-last`, space-separated, e.g. `"192.168.10.0/24 192.168.20.0/24 10.0.30.1-10.0.30.50"`; `off` = no discovery. Asked by `initial_setup.sh` |
+| `NETDISCOVERY_RANGES` | empty = **all site networks**: the /24 of every pfSense IP in `DNS_SERVERS` (ELK `custom_vars.conf` – one per network / VLAN) + the stack host's networks, without `GUEST_NETWORKS` | CIDR or `first-last`, space-separated, e.g. `"192.168.10.0/24 192.168.20.0/23 10.0.30.1-10.0.30.50"` – needed when a network is not a /24; `off` = no discovery. Asked by `initial_setup.sh`; the networks used are printed by `restart.sh` |
 | `NETDISCOVERY_SNMP` | `"version:2c,community:public version:1,community:public"` | SNMP credentials, space-separated: `version:2c,community:<community>` or SNMPv3 `version:3,username:<user>,authprotocol:sha,authpassword:<pw>,privprotocol:aes,privpassword:<pw>`. Use the site's read-only community / v3 user of the switches and printers |
 | `NETDISCOVERY_HOUR` | `2` | start hour (local time) |
 | `NETDISCOVERY_THREADS` | `20` | addresses scanned in parallel (a /24 takes about 10–15 minutes) |
