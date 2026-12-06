@@ -15,6 +15,8 @@ Self-contained security stack for one client site on a single Debian 13 host. **
 | [`enrollment/`](CLIENT_ENROLLMENT_HANDBOOK.md) | endpoint enrollment bundle (all agents, Sysmon, hardening, baseline) |
 | [`endpoint_security/`](endpoint_security/README.md) | hardening, Sysmon, security baseline, AD group policies |
 | [`pfsense/`](pfsense/README.md), [`true_nas/`](true_nas/README.md), `host_hardening/` | firewall baseline, backups, stack host SSH MFA |
+| [`o365_security/`](o365_security/README.md) | Microsoft 365 client onboarding: admin accounts, MFA / Conditional Access, Exchange, SharePoint / Teams hardening, audit log to the SIEM |
+| [`cloud_security/`](cloud_security/README.md) | Azure, AWS, Google Cloud client onboarding and security baselines, cloud logs to the SIEM |
 | `domain_security/`, `compliance_docs/` | e-mail / domain guides, client policy templates (de / en) |
 | [`script_samples/`](script_samples/README.md) | templates for client-specific scripts (web log download, heartbeat) |
 

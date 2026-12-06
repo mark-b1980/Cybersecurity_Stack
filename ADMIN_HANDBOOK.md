@@ -44,6 +44,8 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | pfSense | firewall, DNSBL, Suricata, NetFlow | [`pfsense/`](pfsense/README.md) | baseline config + guide |
 | TrueNAS / UrBackup | backups (3-2-1-1-0) | [`true_nas/`](true_nas/README.md) | – |
 | Endpoints | hardening, security baseline (screen lock, passwords, BitLocker, USB, LAPS) | [`endpoint_security/`](endpoint_security/README.md) | – |
+| Microsoft 365 (client tenant) | onboarding: admin / break-glass accounts, MFA, Exchange / SharePoint / Teams hardening; audit log to the SIEM (not automated yet) | [`o365_security/`](o365_security/README.md) | M365 / Entra / Defender portals |
+| Public cloud (client accounts) | onboarding and baselines for Azure, AWS, Google Cloud: SOC read-only access, guardrails, audit logs, backups, Prowler check; logs to the SIEM not automated yet | [`cloud_security/`](cloud_security/README.md) | provider consoles |
 
 **Log sources and ports** (details: [ELK README 2](elk/README.md#2-logging-sources)):
 
