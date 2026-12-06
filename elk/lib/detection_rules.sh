@@ -106,6 +106,7 @@ if [[ -e "${files[0]}" ]]; then
   echo "Importing custom rules: ${files[*]##*/}"
   # Fill the {{NAME}} placeholders with the values of custom_vars.conf:
   #   {{NAME}} KQL list (a or b), empty -> (0.0.0.0) · {{NAME:esql}} ES|QL IPs TO_IP("a") · {{NAME:esqlstr}} ES|QL strings "a"
+  #   {{NAME:esqllower}} ES|QL strings in lower case
   #   {{NAME:raw}} as is · computed: WORK_HOURS_ESQL (inside work hours, local time - recomputed on every run
   #   for summer / winter time), TZ_OFFSET_MIN. The stack IP is added to EXCLUDED_HOSTS.
   #   Values in REQUIRED have no default: a rule using one of them is skipped with a warning while it is empty.
@@ -155,6 +156,8 @@ def sub(mo):
         return ', '.join(f'TO_IP(\\"{i}\\")' for i in items or ['0.0.0.0'])
     if fmt == ':esqlstr':
         return ', '.join(f'\\"{i}\\"' for i in items or ['-'])
+    if fmt == ':esqllower':                 # strings, lower case (compare with TO_LOWER(field))
+        return ', '.join(f'\\"{i.lower()}\\"' for i in items or ['-'])
     return '(' + ' or '.join(items or ['0.0.0.0']) + ')'
 
 PH = re.compile(r'\{\{([A-Z_]+)(:[a-z]+)?\}\}')

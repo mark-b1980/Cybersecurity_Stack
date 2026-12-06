@@ -121,6 +121,7 @@ Check: Kibana -> `Stack Management` -> `Index Lifecycle Policies` -> `soc-retent
 | – | **GLPI devices** (network devices, printers, phones, peripherals) – same export, [2.7](#27-glpi-inventory-and-vulnerable-software) | `logs-glpi.device-default` | script |
 | – | **Devices not in the inventory** – findings of `scripts/hunt-unknown-devices.py`, [7.7](#77-hunt-devices-not-in-the-inventory) | `logs-glpi.unknown_device-default` | script |
 | – | **Vendor support end** – findings of `scripts/hunt-support-end.py`, [7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate) | `logs-glpi.support_end-default` | script |
+| – | **Endpoint compliance** – non-compliant computers found by `scripts/hunt-endpoint-compliance.py`, [7.9](#79-hunt-non-compliant-endpoints) | `logs-glpi.compliance-default` | script |
 
 All ports are opened in ufw by `setup_on_debian_13.sh`. Timestamps without a time zone (RFC 3164) are interpreted as `Europe/Vienna` (`logstash.conf`).
 
@@ -143,7 +144,7 @@ In Kibana `Discover`, select the data view and check the newest documents. For p
 | Integration **pfSense** | only the assets: ingest pipeline that parses the pfSense syslog lines (firewall, Unbound, DHCP, VPN …), index template, dashboards. **No agent** – Logstash delivers the data. Never use `Add pfSense` in the UI (creates an unneeded agent policy). |
 | Integrations **system**, **windows** | used by the endpoint agent policies ([6](#6-endpoint-enrollment-elastic-agent)) |
 | Agent policies | `Windows Endpoints`, `Linux Endpoints`, `macOS Endpoints` ([6](#6-endpoint-enrollment-elastic-agent)) |
-| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `Windows endpoints`, `Linux / macOS endpoints`, `Web server`, `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory`, `Support end (OS, software, hardware)` – existing ones are updated when the index pattern changes |
+| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `Windows endpoints`, `Linux / macOS endpoints`, `Web server`, `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory`, `Support end (OS, software, hardware)`, `Endpoint compliance` – existing ones are updated when the index pattern changes |
 
 Re-applied by every `./restart.sh`. Updating integrations: Kibana -> `Integrations` -> `Installed integrations` -> integration -> `Settings` -> `Upgrade` (Logstash needs no change – the index template points to the current pipeline).
 
@@ -379,9 +380,9 @@ GLPI ([`glpi/`](../glpi/README.md)) collects the hardware and software inventory
 | Step | What happens |
 |---|---|
 | 03:00 `scripts/glpi-siem-export.py` | reads computers and installed software from the GLPI database (container `glpi-db`) and writes one snapshot (field `glpi.snapshot`, same `@timestamp` for all documents of a run) to `logs-glpi.computer-default` (one document per computer: OS, IPs, model, serial, logged-in user, agent version, last inventory, link to GLPI) , `logs-glpi.device-default` (network devices, printers, phones, peripherals) and `logs-glpi.software-default` (one document per installed software: `host.name`, `package.name`, `package.version`, `glpi.software.manufacturer`). Computers also carry `host.mac`, `glpi.computer.system_disk_encryption` (`encrypted` / `not encrypted` / `partially encrypted` – BitLocker / LUKS / FileVault as seen by the agent) and `glpi.computer.warranty_end` |
-| 03:00, after it | `scripts/hunt-support-end.py` (vendor support ended / ending, [7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)), `scripts/hunt-unknown-devices.py` (devices on the network not in GLPI, [7.7](#77-hunt-devices-not-in-the-inventory)), `scripts/hunt-vulnerable-software.py` (NVD / CISA KEV, [7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) – each writes its findings to its own data stream → alerts |
+| 03:00, after it | `scripts/hunt-support-end.py` (vendor support ended / ending, [7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)), `scripts/hunt-endpoint-compliance.py` (non-compliant computers, [7.9](#79-hunt-non-compliant-endpoints)), `scripts/hunt-unknown-devices.py` (devices on the network not in GLPI, [7.7](#77-hunt-devices-not-in-the-inventory)), `scripts/hunt-vulnerable-software.py` (NVD / CISA KEV, [7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) – each writes its findings to its own data stream → alerts |
 
-**Setup:** nothing in ELK – install GLPI and the agents ([GLPI README 0](../glpi/README.md#0-deployment-playbook-new-client-site)); the scripts are in `scripts/` and run with all daily scripts. At sites without GLPI the export exits without error. Data views `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory` and `Support end (OS, software, hardware)` come from `lib/kibana_setup.sh`. Unencrypted computers: data view `GLPI inventory`, newest snapshot, filter `glpi.computer.system_disk_encryption : "not encrypted"`.
+**Setup:** nothing in ELK – install GLPI and the agents ([GLPI README 0](../glpi/README.md#0-deployment-playbook-new-client-site)); the scripts are in `scripts/` and run with all daily scripts. At sites without GLPI the export exits without error. Data views `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory`, `Support end (OS, software, hardware)` and `Endpoint compliance` come from `lib/kibana_setup.sh`. Unencrypted computers: data view `GLPI inventory`, newest snapshot, filter `glpi.computer.system_disk_encryption : "not encrypted"`.
 
 **Check:** `scripts/glpi-siem-export.py --dry-run` (prints the counts and two sample documents); in Discover, data view `GLPI inventory`, filter `glpi.snapshot` on the newest value. The current inventory is always the newest snapshot – older ones show the history (e.g. when a software appeared).
 
@@ -524,7 +525,7 @@ Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShel
 
 **Own rules**
 
-Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Six files, 53 rules (client rules: see "Client-specific rules" below):
+Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Six files, 54 rules (client rules: see "Client-specific rules" below):
 
 **`pentest-experts-com.ndjson` – internal / infrastructure (17):**
 
@@ -558,19 +559,20 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 | Windows System log | drive / storage controller / NTFS error (high) · hardware error WHEA – CPU, RAM, mainboard (high) · crash / unexpected shutdown / power loss (medium) · service terminated unexpectedly (medium) |
 | Linux syslog | disk I/O / filesystem error or smartd SMART warning (high) · out of memory, process killed (medium) · systemd service failed (medium) |
 
-**`pentest-experts-com-inventory.ndjson` – inventory hunts (5)**, from the GLPI inventory (hourly, alert on `new: true`):
+**`pentest-experts-com-inventory.ndjson` – inventory hunts (6)**, from the GLPI inventory (hourly, alert on `new: true`):
 
 | Source | Rules (severity) |
 |---|---|
 | `logs-glpi.vulnerability-*` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) | known exploited vulnerability (CISA KEV) installed (high) · critical vulnerability CVSS ≥ 9 installed (medium) |
 | `logs-glpi.unknown_device-*` ([7.7](#77-hunt-devices-not-in-the-inventory)) | device on the network not in the inventory (medium) |
 | `logs-glpi.support_end-*` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) | vendor support ended (medium) · vendor support ends within `EOL_WARN_DAYS` (low) |
+| `logs-glpi.compliance-*` ([7.9](#79-hunt-non-compliant-endpoints)) | endpoint not compliant (medium) |
 
 **`pentest-experts-com-baseline.ndjson` – endpoint baseline (3)**, set up by the enrollment ([CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md)):
 
 | Source | Rules (severity) |
 |---|---|
-| Windows Security log | **local administrator logon** – every logon of a LOCAL account with admin rights (event 4672, account domain = computer name; ES\|QL), except `LOCAL_ADMIN_EXCLUDED_USERS` (high) · USB storage device connected – event 6416, disk / phone / CD (low, 1 h per host) |
+| Windows Security log | **local administrator logon** – every logon of a LOCAL account with admin rights (event 4672, account domain = computer name; ES\|QL), except `LOCAL_ADMIN_EXCLUDED_USERS` and computers in `LOCAL_ADMIN_ALLOWED_HOSTS` (high) · USB storage device connected – event 6416, disk / phone / CD (low, 1 h per host) |
 | Linux syslog | USB storage connected – udev rule of the baseline, tag `soc-usb` (low) |
 | Windows Application log / Linux syslog | endpoint baseline not met or enrollment incomplete – `SOC-Baseline` 1001, `SOC-Enrollment` 2001, `soc-baseline` / `soc-enroll` (low; the scripts report only changes) |
 
@@ -593,9 +595,11 @@ Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enr
 | `VULN_EXCLUDED_SOFTWARE`, `VULN_EXCLUDED_CVES` | software name words / CVE IDs ignored by the vulnerable-software hunt (checked: not applicable, mitigated, accepted risk) |
 | `VULN_MIN_CVSS`, `VULN_SCAN_LINUX`, `VULN_ALIASES` | vulnerable-software hunt: CVSS threshold for non-KEV findings (9.0), also check Linux packages (`no`), name → CPE corrections ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) |
 | `HOME_COUNTRIES` | ISO country codes where VPN logins are normal (e.g. `AT` or `AT DE`). Asked by `initial_setup.sh`. **No default** – while empty, the rule "VPN login from outside the home countries" is not loaded (`lib/detection_rules.sh` warns). Travelling staff: add the country temporarily with date / reason |
-| `LOCAL_ADMIN_EXCLUDED_USERS` | local accounts (lower case) whose admin logons do not alert – only technical accounts such as the GVM scan account |
+| `LOCAL_ADMIN_EXCLUDED_USERS` | local accounts whose admin logons do not alert (any computer) – only technical accounts such as the GVM scan account |
+| `LOCAL_ADMIN_ALLOWED_HOSTS` | computers where local admin use is approved (admin workstations, lab PCs) – their local admin logons do not alert; a documented exception (reason, approver, date as comment, yearly review) |
 | `INVENTORY_EXCLUDED` | MACs, IPs or CIDRs allowed on the network without a GLPI entry ([7.7](#77-hunt-devices-not-in-the-inventory)) |
 | `EOL_WARN_DAYS`, `EOL_EXCLUDED`, `EOL_ALIASES` | support-end hunt: warning period (180 days), name words not reported, name → endoflife.date product corrections ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) |
+| `COMPLIANCE_EXCLUDED`, `COMPLIANCE_STALE_DAYS` | endpoint compliance hunt: computer names not checked, days without inventory / logs until a computer counts as offline (7) ([7.9](#79-hunt-non-compliant-endpoints)) |
 
 Rules use them as `{{NAME}}` placeholders, filled in by `lib/detection_rules.sh` on every import. After a change: `./restart.sh`.
 
@@ -722,6 +726,26 @@ The first run only stores the baseline. Platforms that host user content (Google
 - Browsers (Chrome, Firefox, Edge) are left out on purpose: their 4-week releases are covered by the vulnerable-software hunt.
 - Tuning: `EOL_EXCLUDED` (name words, e.g. an accepted exception with date / reason), `EOL_ALIASES` (`<words in the name>=<endoflife.date product>`, `_` for spaces). Manual run: `scripts/hunt-support-end.py --dry-run`.
 
+### 7.9 Hunt: non-compliant endpoints
+
+`scripts/hunt-endpoint-compliance.py` (daily, 03:00, after `glpi-siem-export.py`) gives the **current list of computers that do not meet the endpoint requirements** (IT security policy, [enrollment handbook](../CLIENT_ENROLLMENT_HANDBOOK.md)). The rule "Endpoint baseline not met or enrollment incomplete" only fires when a host *changes* its state; this hunt also finds hosts that never reported, stopped reporting or were never enrolled.
+
+Population: every computer of the newest GLPI snapshot that was online in the last `COMPLIANCE_STALE_DAYS` (7) days – GLPI inventory or logs in the SIEM. Computers without either are counted as offline, not reported.
+
+| Check id | Not compliant when | Source |
+|---|---|---|
+| `elastic-agent` | no logs in the SIEM for `COMPLIANCE_STALE_DAYS` (but a GLPI inventory) | `logs-system.*`, `logs-windows.*` by `host.name` |
+| `glpi-agent` | logs arrive, but no GLPI inventory for `COMPLIANCE_STALE_DAYS` | GLPI `last_inventory` |
+| `baseline`, `baseline:<check>` | Windows / Linux: no baseline status at all, or the newest one is NOT COMPLIANT (one id per failed check, e.g. `baseline:BitLocker`) | `SOC-Baseline` 1000 / 1001 / 1002, syslog `soc-baseline` / `soc-baseline-status` |
+| `enrollment`, `enrollment:<component>` | Windows / Linux: no enrollment status (not enrolled), or the newest one names a failed component | `SOC-Enrollment` 2000 / 2001 / 2002, syslog `soc-enroll` / `soc-enroll-status` |
+| `encryption` | system disk not or only partially encrypted (all OS, also macOS FileVault) | GLPI disk encryption |
+
+The baseline and enrollment scripts write a status event on **every** run (Windows 1002 / 2002, Linux tags `soc-baseline-status` / `soc-enroll-status`, information, no alert) – that is how the hunt knows the current state. macOS has no baseline / enrollment script yet; only the agents and FileVault are checked there.
+
+- Non-compliant computers → `logs-glpi.compliance-default` (one document per computer and run: failed check ids, details, OS, user, last inventory / log, GLPI link) → data view `Endpoint compliance`, filter on the newest `@timestamp` = today's list.
+- **Alert** "SOC - Endpoint not compliant" (medium) when a computer gets a failed check it did not have at the last run. Computers that become compliant are forgotten – a relapse alerts again. The **first run** only records (no alerts): work through the list in the data view.
+- Tuning: `COMPLIANCE_EXCLUDED` (computer names, e.g. a kiosk PC without the SOC agents – document why), `COMPLIANCE_STALE_DAYS`. Manual run: `scripts/hunt-endpoint-compliance.py --dry-run`. State: `elk/data/hunts/endpoint-compliance/state.json`. Without GLPI the hunt exits without error.
+
 **Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-stack` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helpers `stack_event.sh` and `heartbeat.sh` are skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py` and `glpi-siem-export.py`; site settings for the hunts are in `elk/detection_rules/custom_vars.conf`, like those of the rules.
 
 **Alerts** appear in Kibana -> `Security` -> `Alerts`. Forwarding alerts to the SOC is not implemented yet (Basic license has no e-mail / webhook actions) – see `TODO.md`.
@@ -745,6 +769,6 @@ Like every component: three scripts, run in this folder as the uid 1000 user ([A
 | `restore_snapshot.sh` | **you**, for a restore | restore Elasticsearch from a snapshot – [4](#4-restore) |
 | `update_version.sh [<version>]` | SOC maintainer | pin a new Elastic Stack version in `version.conf` after checking all images exist |
 
-Daily jobs (`../scripts/`, 03:00 – [7](#7-detection-rules)): `glpi-siem-export.py` ([2.7](#27-glpi-inventory-and-vulnerable-software)), `hunt-accessed-before-blocked.py` ([7.3](#73-retro-hunt--accessed-before-it-was-blocked)), `hunt-new-devices.py` ([7.4](#74-hunt-new-devices-on-the-network)), `hunt-new-admin-conn.py` ([7.5](#75-hunt-new-admin-connections-lateral-movement)), `hunt-vulnerable-software.py` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)), `hunt-unknown-devices.py` ([7.7](#77-hunt-devices-not-in-the-inventory)), `hunt-support-end.py` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)).
+Daily jobs (`../scripts/`, 03:00 – [7](#7-detection-rules)): `glpi-siem-export.py` ([2.7](#27-glpi-inventory-and-vulnerable-software)), `hunt-accessed-before-blocked.py` ([7.3](#73-retro-hunt--accessed-before-it-was-blocked)), `hunt-new-devices.py` ([7.4](#74-hunt-new-devices-on-the-network)), `hunt-new-admin-conn.py` ([7.5](#75-hunt-new-admin-connections-lateral-movement)), `hunt-vulnerable-software.py` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)), `hunt-unknown-devices.py` ([7.7](#77-hunt-devices-not-in-the-inventory)), `hunt-support-end.py` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)), `hunt-endpoint-compliance.py` ([7.9](#79-hunt-non-compliant-endpoints)).
 
 **Elastic Stack version:** pinned in `version.conf` (in git). The SOC runs `lib/update_version.sh` (checks that every image exists), tests with `./restart.sh` and commits `version.conf`; sites get it with `update_stack.sh`, which restarts ELK. For `docker compose` commands by hand: `set -a; . ./version.conf; set +a` first.

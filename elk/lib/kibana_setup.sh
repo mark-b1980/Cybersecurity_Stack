@@ -84,6 +84,38 @@ ensure_policy "Linux Endpoints"   "Linux servers and clients"                   
 ensure_policy "macOS Endpoints"   "macOS clients"                                                 system
 enable_windows_streams
 
+# Prepare the data streams of the endpoint integrations, so the detection rules can run before the
+# first event arrives (EQL / ES|QL rules FAIL on unknown fields - after a new install every rule that
+# needs e.g. Sysmon fields failed until the first Sysmon event created its data stream):
+#  1. create every logs-system.* / logs-windows.* data stream (namespace default) empty - the
+#     integration template maps its ECS fields
+#  2. map the fields that prebuilt Windows Security log rules query but that appear only with rare
+#     events (scheduled task / RPC / NTLM relay events) - component template logs-system.security@custom
+#     (official hook, kept by Fleet) + mapping of the existing data stream
+ES="https://localhost:$(grep -s '^ES_PORT=' .env | cut -d= -f2- || echo 9200)"
+es() { curl -s --cacert data/certs/ca/ca.crt -u "elastic:${ELASTIC_PASSWORD}" -H 'Content-Type: application/json' -X "$1" "$ES/$2" ${3:+-d "$3"}; }
+SEC_FIELDS='{"properties": {
+  "winlog": {"properties": {"event_data": {"properties": {
+    "TaskName": {"type": "keyword"}, "RpcCallClientLocality": {"type": "keyword"},
+    "ClientProcessId": {"type": "keyword"}, "AuthenticationPackageName": {"type": "keyword"}}}}},
+  "process": {"properties": {"command_line": {"type": "wildcard"}}},
+  "source": {"properties": {"ip": {"type": "ip"}, "domain": {"type": "keyword"}}},
+  "destination": {"properties": {"ip": {"type": "ip"}, "port": {"type": "long"}}},
+  "file": {"properties": {"name": {"type": "keyword"}}}}}'
+es PUT _component_template/logs-system.security@custom "{\"template\": {\"mappings\": $SEC_FIELDS},
+  \"_meta\": {\"managed_by\": \"kibana_setup.sh\", \"description\": \"fields of rare events used by prebuilt rules\"}}" \
+  | grep -q acknowledged || echo "WARNING: could not write component template logs-system.security@custom"
+created=0
+for t in $(for pat in logs-system.* logs-windows.*; do es GET "_index_template/$pat" | json "' '.join(t['name'] for t in d.get('index_templates', []))"; done); do
+  ds="$t-default"
+  if ! es GET "_data_stream/$ds" | grep -q '"name"'; then
+    es PUT "_data_stream/$ds" | grep -q acknowledged && created=$((created+1))
+  fi
+done
+[[ $created -gt 0 ]] && echo "Created $created empty endpoint data streams (rules can run before the first event)"
+es PUT "logs-system.security-default/_mapping" "$SEC_FIELDS" | grep -q acknowledged \
+  || echo "WARNING: could not map the rare Windows Security fields on logs-system.security-default"
+
 # Threat intelligence feeds, run by the agent of the Fleet Server container (no extra host).
 # Each feed needs a free API key in .env (asked by initial_setup.sh); without key: skipped.
 # The prebuilt "Threat Intel ... Indicator Match" rules are enabled by detection_rules.sh.
@@ -141,11 +173,11 @@ ensure_data_view soc-glpi     "GLPI inventory"          "logs-glpi.computer-*,lo
 ensure_data_view soc-vulns    "Vulnerabilities"         "logs-glpi.vulnerability-*"
 ensure_data_view soc-unknown-devices "Devices not in the inventory" "logs-glpi.unknown_device-*"
 ensure_data_view soc-support-end     "Support end (OS, software, hardware)" "logs-glpi.support_end-*"
+ensure_data_view soc-compliance      "Endpoint compliance"                  "logs-glpi.compliance-*"
 # Web host logs: keep the raw request URL when the Apache pipeline cannot parse it
 # (attack payloads such as ${jndi:...} are often invalid URLs and would be lost),
 # and take the website (url.domain) from the file name of fetch_webhost_logs.sh.
 # logs-apache.access@custom is the official hook called by the Apache integration pipeline.
-ES="https://localhost:$(grep -s '^ES_PORT=' .env | cut -d= -f2- || echo 9200)"
 curl -s --cacert data/certs/ca/ca.crt -u "elastic:${ELASTIC_PASSWORD}" -H 'Content-Type: application/json' \
   -X PUT "$ES/_ingest/pipeline/logs-apache.access@custom" -d '{
   "description": "SOC: keep the raw request URL when uri_parts fails - managed by kibana_setup.sh",

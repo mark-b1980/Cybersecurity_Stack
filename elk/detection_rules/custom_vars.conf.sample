@@ -71,10 +71,21 @@ VULN_ALIASES=
 # accounts that log on automatically (e.g. the GVM authenticated-scan account). Add reason and date.
 LOCAL_ADMIN_EXCLUDED_USERS=
 
+# Computers where local administrator use is APPROVED (admin workstations, lab / test PCs), names separated
+# by spaces, any case. Their local admin logons do not alert. A documented exception (IT security policy
+# 4.2): add reason, approver and date as a comment, review yearly. Everything else on them stays monitored.
+LOCAL_ADMIN_ALLOWED_HOSTS=
+
 # --- Unknown-devices hunt (scripts/hunt-unknown-devices.py, network vs. GLPI inventory) ---
 # Devices that are allowed without a GLPI entry: MAC addresses, IPs or CIDRs (space-separated),
 # e.g. a guest printer or a vendor appliance. Add reason and date as a comment.
 INVENTORY_EXCLUDED=
+
+# Endpoint compliance hunt (scripts/hunt-endpoint-compliance.py): computer names not checked (e.g. a kiosk PC
+# without the SOC agents - document why), and the days without inventory / logs after which a computer
+# counts as offline (or, if only one of them is missing, as "agent not reporting").
+COMPLIANCE_EXCLUDED=
+COMPLIANCE_STALE_DAYS=7
 
 # --- Support-end hunt (scripts/hunt-support-end.py, GLPI inventory x endoflife.date) ---
 # Warn this many days before vendor support / warranty ends.
