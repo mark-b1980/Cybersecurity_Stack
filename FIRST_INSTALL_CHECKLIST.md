@@ -66,7 +66,7 @@ All steps for a new site, in order. Each one links to the documentation where th
 - [ ] Velociraptor – [Velociraptor README 0](velociraptor/README.md#0-deployment-playbook-new-client-site)
 - [ ] GLPI – [GLPI README 0](glpi/README.md#0-deployment-playbook-new-client-site)
 - [ ] Network discovery: ranges, SNMP credentials, pfSense rules for other VLANs – [GLPI README 5.5](glpi/README.md#55-network-discovery-devices-without-an-agent)
-- [ ] GVM vulnerability scans – in progress, not documented yet
+- [ ] GVM: install, wait for the feed, weekly scans of all networks, pfSense rules – [GVM README 0](gvm/README.md#0-deployment-playbook-new-client-site)
 
 ## 7. Endpoint enrollment
 

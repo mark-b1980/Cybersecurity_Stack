@@ -180,7 +180,7 @@ Settings in `.env` (then `./restart.sh`):
 | `NETDISCOVERY_RANGES` | empty = **all site networks**: the /24 of every pfSense IP in `DNS_SERVERS` (ELK `custom_vars.conf` – one per network / VLAN) + the stack host's networks, without `GUEST_NETWORKS` | CIDR or `first-last`, space-separated, e.g. `"192.168.10.0/24 192.168.20.0/23 10.0.30.1-10.0.30.50"` – needed when a network is not a /24; `off` = no discovery. Asked by `initial_setup.sh`; the networks used are printed by `restart.sh` |
 | `NETDISCOVERY_SNMP` | `"version:2c,community:public version:1,community:public"` | SNMP credentials, space-separated: `version:2c,community:<community>` or SNMPv3 `version:3,username:<user>,authprotocol:sha,authpassword:<pw>,privprotocol:aes,privpassword:<pw>`. Use the site's read-only community / v3 user of the switches and printers |
 | `NETDISCOVERY_HOUR` | `2` | start hour (local time) |
-| `NETDISCOVERY_THREADS` | `20` | addresses scanned in parallel (a /24 takes about 10–15 minutes) |
+| `NETDISCOVERY_THREADS` | `20` | addresses scanned in parallel (a /24 takes about 1 minute; the SNMP timeout is 1 s per credential) |
 
 - **Other networks / VLANs:** allow the stack host on the pfSense to every network in the list: ICMP and UDP 161 (SNMP). MAC addresses are only known for the stack host's own networks; devices in other VLANs get theirs from the switch inventory (SNMP) or stay IP-only.
 - **Run now:** `docker compose exec netdiscovery soc-netdiscovery once`. Result: `data/netdiscovery/last_run` (devices found, SNMP inventories, not accepted), logs `last_discovery.log`, `last_inject.log`. A failed run is reported to port 5142 (`process.name: glpi-netdiscovery`).

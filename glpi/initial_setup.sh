@@ -25,11 +25,9 @@ if [ -z "$SERVER_ADDRESS" ]; then
   read -r -p "IP or DNS name the agents use to reach this host [${DEFAULT}]: " SERVER_ADDRESS
   SERVER_ADDRESS="${SERVER_ADDRESS:-$DEFAULT}"
 fi
-NETS="$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth)/ {print $4}' | paste -sd' ')"
-DNS="$(sed -n 's/^DNS_SERVERS=\([^#]*\).*/\1/p' ../elk/detection_rules/custom_vars.conf 2>/dev/null | xargs)"
 echo "Network discovery scans the site's networks daily (ping, ARP, SNMP) and adds the devices to GLPI."
-echo "Default (Enter): the /24 of every pfSense IP in DNS_SERVERS (ELK custom_vars.conf: ${DNS:-not set})"
-echo "plus this host's networks (${NETS:-?}), without GUEST_NETWORKS."
+echo "Default (Enter): $(../elk/lib/site_networks.py)"
+echo "  = the /24 of every DNS_SERVERS IP (ELK custom_vars.conf) + this host's networks, without GUEST_NETWORKS."
 echo "Or enter the networks (CIDR or first-last, space-separated), 'off' = no discovery."
 read -r -p "Networks to discover [Enter = default]: " ND_RANGES
 TZ_HOST="$(timedatectl show -p Timezone --value 2>/dev/null || true)"

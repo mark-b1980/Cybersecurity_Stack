@@ -109,6 +109,8 @@ The complete order for a new site (firewall, TrueNAS, stack, enrollment, cloud, 
 | Time | What |
 |---|---|
 | every 5 min – 1 h | detection rules (~320 enabled) |
+| hourly (:15) | GVM: weekly scans for new site networks created (`gvm/lib/configure_scans.sh`; on a new installation a background job of `restart.sh` creates them as soon as the feed is loaded) |
+| Saturday from 20:00 | GVM vulnerability scans, one network after the other every 3 h – only one scan runs at a time, the others queue (`GVM_SCAN_*` in `gvm/.env`, [GVM README 2](gvm/README.md#2-scans)) |
 | hourly | heartbeat to the SOC – once activated (`scripts/heartbeat.sh`, finishing step) |
 | 00:30 UTC | Elasticsearch snapshot (`daily-snapshots`) |
 | 01:00 | GLPI database dump (`glpi/lib/backup_db.sh`, 14 days) |
@@ -128,6 +130,7 @@ All jobs are in one cron file, `/etc/cron.d/soc-stack`, written by `setup_on_deb
 | weekly | rule health | `Security` → `Rules` → `Rule monitoring`: failed rules, rules without data |
 | weekly | noisy rules | Alerts grouped by rule name → tune (section 6.3) |
 | monthly | stack update | Debian `apt upgrade`, then `./update_stack.sh` – new rules, hunts and the versions of ELK, GLPI and Velociraptor pinned by the SOC (section 11) |
+| weekly | vulnerability scans | GVM web UI → `Scans` → `Reports`: last weekend's reports done for every `SOC - weekly scan` task, new high / critical results followed up with the site ([GVM README](gvm/README.md)) |
 | monthly | vulnerable software | data view `Vulnerabilities`, newest day: hosts with open findings – follow up on old ones with the site |
 | monthly | support end | data view `Support end (OS, software, hardware)`, newest day: plan replacements / upgrades with the site |
 | monthly | endpoint baseline | Discover: `winlog.provider_name : "SOC-Baseline"` / `process.name : "soc-baseline"` – hosts still not compliant (BitLocker, LAPS) |
@@ -161,6 +164,7 @@ Rule "SOC - Stack message received" fires for **every** message on port 5142. Th
 | `hunt-new-admin-conn` | new admin connection between hosts | expected admin work? otherwise isolate and investigate the source |
 | `ssh-mfa` | SSH MFA not active on the stack host | `sudo ./host_hardening/ssh_mfa.sh` |
 | `glpi-netdiscovery` | the nightly network discovery failed or GLPI did not accept results | `glpi/data/netdiscovery/last_*.log`, `docker compose logs netdiscovery` in `glpi/`; run again: `docker compose exec netdiscovery soc-netdiscovery once` ([GLPI README 5.5](glpi/README.md#55-network-discovery-devices-without-an-agent)) |
+| `gvm-scans` | creating the weekly GVM scans failed, or the feed of a new installation was not loaded after 12 h | `gvm/data/configure_scans.log`, `gvm/lib/configure_scans.sh` and read the error; `docker compose logs gvmd` in `gvm/` |
 | `glpi-backup` | GLPI database dump failed | `glpi/lib/backup_db.sh` and read the error (container `glpi-db` running? disk full?) |
 | `soc-run-scripts` | a daily script failed | run it manually (path is in the message) |
 | `update-stack` | `update_stack.sh` stopped (local change of a tracked file, `git pull` failed) or a component restart failed | read the message; section 11 |

@@ -118,6 +118,8 @@ S=${script_dir}
 0  3 *  *  *  ${STACK_USER}  /usr/local/bin/soc-run-scripts
 # re-apply detection rules monthly: prebuilt rule updates, work hours follow summer / winter time
 30 3 1  *  *  ${STACK_USER}  [ -f \$S/elk/.env ] && \$S/elk/lib/detection_rules.sh >/dev/null
+# GVM: create the weekly scans of new site networks (first install: as soon as the feed is loaded)
+15 * *  *  *  ${STACK_USER}  [ -f \$S/gvm/.env ] && \$S/gvm/lib/configure_scans.sh >/dev/null
 # check the nightly Elasticsearch snapshot
 0  7 *  *  *  ${STACK_USER}  [ -f \$S/elk/.env ] && { \$S/elk/lib/snapshot_status.sh >/dev/null || logger -p user.err -t elk-backup "Elasticsearch snapshot check FAILED"; }
 # hourly sign of life to the SOC - once activated: cp script_samples/heartbeat.sh scripts/ and configure it

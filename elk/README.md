@@ -36,13 +36,13 @@ Work through these steps in order. Everything that can be automated runs in the 
 
 ### 0.1 Host sizing (single host)
 
-The whole stack (ELK, GVM, Velociraptor) runs on one host. Sizing per number of **endpoints** with the Elastic Agent (Windows with Sysmon, Security and PowerShell logs), plus pfSense logs, NetFlow (DNSBL noise filtered) and APs / switches:
+The whole stack (ELK, GVM, Velociraptor, GLPI) runs on one host. Sizing per number of **endpoints** with the Elastic Agent (Windows with Sysmon, Security and PowerShell logs), plus pfSense logs, NetFlow (DNSBL noise filtered) and APs / switches:
 
 | Endpoints | CPU cores | RAM (host) | `ES_MEM_LIMIT` / `KB_MEM_LIMIT` | Disk (SSD) | Ingest / day (approx.) |
 |---|---|---|---|---|---|
-| up to 10 | 6 | 16 GB | 4g / 2g | 1 TB | 2–3 GB |
-| up to 25 | 8 | 24 GB | 6g / 2g | 1 TB | 3–4 GB |
-| up to 50 | 12 | 32 GB | 8g / 2g | 2 TB | 4–5 GB |
+| up to 10 | 8 | 24 GB | 4g / 2g | 1 TB | 2–3 GB |
+| up to 25 | 10 | 32 GB | 6g / 2g | 1 TB | 3–4 GB |
+| up to 50 | 12 | 48 GB | 8g / 2g | 2 TB | 4–5 GB |
 | up to 100 | 16 | 64 GB | 16g / 3g | 4 TB | 6–8 GB |
 
 **Assumptions:**
@@ -52,9 +52,10 @@ The whole stack (ELK, GVM, Velociraptor) runs on one host. Sizing per number of 
 - About 100 GB for the OS, Docker images, GVM and Velociraptor.
 
 **Notes:**
-- **CPU** is planned for a large rule set: detection rules run every 5 minutes as searches, so each enabled data source adds load. With only the baseline (~250 rules) the next lower row is enough.
+- **CPU** is planned for a large rule set plus the weekly GVM scans: detection rules run every 5 minutes as searches, so each enabled data source adds load; a running vulnerability scan takes 2–4 cores of its own. Below 8 cores the host is overloaded during scans (measured: load 32 on 4 cores with two parallel scans).
+- **GVM load limits** (`gvm/.env`, [GVM README 2.2](../gvm/README.md#22-settings)): one scan at a time (`GVM_MAX_SCANS=1`, the others wait as "Queued"), 5 hosts per scan at the same time, 3 tests per host. Raise them only on a host above the table – more parallelism shortens the scan window but competes with Elasticsearch.
 - **SSD/NVMe only.** Elasticsearch on HDD is too slow for detection rules and searches.
-- RAM: Elasticsearch takes half of `ES_MEM_LIMIT` as heap and uses the rest of the host RAM as file cache. GVM needs about 4 GB during scans.
+- RAM: Elasticsearch takes half of `ES_MEM_LIMIT` as heap and uses the rest of the host RAM as file cache. GVM needs about 4 GB during scans, GLPI about 1 GB.
 - Set `ES_MEM_LIMIT` / `KB_MEM_LIMIT` in `elk/.env`, then run `./restart.sh`. Kibana needs at least 2g, because 1g crashes while it handles the prebuilt rules.
 - Check the real volume after 1–2 weeks: Kibana → `Stack Management` → `Index Management` → `Data Streams` (storage size ÷ days). Noisy sources are mostly Windows Security logs from servers and DNS logs from the pfSense.
 - Above about 100 endpoints, or with Elastic Defend on all hosts, plan more disk and RAM, or shorten retention.

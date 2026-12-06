@@ -32,10 +32,11 @@ run() {
   rm -rf "$WORK"; mkdir -p "$WORK"; : > "$DATA/last_discovery.log"
   local creds=() r rc=0 start; start=$(date +%s)
   for c in ${SNMP_CREDENTIALS:-}; do creds+=(--credentials "$c"); done
+  # --timeout 1 (SNMP, seconds): without it an address with no device waits ~2 minutes for SNMP
   for r in $RANGES; do                       # first-last
     echo "$(date -Is) discovering ${r%-*} - ${r#*-} ..."
     GLPIAGENT_SCRIPT=glpi-netdiscovery "$AGENT" --first "${r%-*}" --last "${r#*-}" "${creds[@]}" \
-      --threads "${THREADS:-20}" --inventory --save "$WORK" >>"$DATA/last_discovery.log" 2>&1 || rc=$?
+      --threads "${THREADS:-20}" --timeout 1 --inventory --save "$WORK" >>"$DATA/last_discovery.log" 2>&1 || rc=$?
   done
   local found inv; found=$(find "$WORK/netdiscovery" -name '*.xml' 2>/dev/null | wc -l)
   inv=$(find "$WORK/netinventory" -name '*.xml' 2>/dev/null | wc -l)

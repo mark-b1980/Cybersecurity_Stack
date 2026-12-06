@@ -11,7 +11,7 @@ Self-contained security stack for one client site on a single Debian 13 host. **
 | [`elk/`](elk/README.md) | SIEM – Elasticsearch, Kibana, Logstash, Fleet; detection rules and site settings in `elk/detection_rules/` |
 | [`glpi/`](glpi/README.md) | asset inventory (GLPI + agent), BitLocker key escrow, enrollment bundle server |
 | [`velociraptor/`](velociraptor/README.md) | forensics / incident response on endpoints |
-| `gvm/` | vulnerability scans (Greenbone) – in progress |
+| `gvm/` | vulnerability scans (Greenbone): weekly scans of all site networks, created automatically – [README](gvm/README.md) |
 | `scripts/` | daily hunts and exports (run at 03:00 automatically) |
 | [`enrollment/`](CLIENT_ENROLLMENT_HANDBOOK.md) | endpoint enrollment bundle (all agents, Sysmon, hardening, baseline) |
 | [`endpoint_security/`](endpoint_security/README.md) | hardening, Sysmon, security baseline, AD group policies |

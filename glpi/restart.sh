@@ -97,28 +97,9 @@ mkdir -p data/netdiscovery
 (umask 077; python3 - "$SERVER_ADDRESS" "$INVENTORY_USER" "$INVENTORY_PASSWORD" > data/netdiscovery/settings.env <<'PY2'
 import ipaddress, os, subprocess, sys, urllib.parse
 addr, user, pw = sys.argv[1:4]
-def site_var(name):   # ELK site values (custom_vars.conf): "NAME=a b c   # comment"
-    try:
-        for line in open("../elk/detection_rules/custom_vars.conf"):
-            if line.startswith(name + "="):
-                return line.split("=", 1)[1].split("#", 1)[0].split()
-    except OSError:
-        pass
-    return []
 spec = os.environ.get("NETDISCOVERY_RANGES", "").strip()
-if not spec:
-    # default: every network of the site = the /24 of each pfSense IP in DNS_SERVERS (one per network /
-    # VLAN, ELK custom_vars.conf) + the networks of this host (not Docker); guest networks are left out
-    nets = []
-    for ip in site_var("DNS_SERVERS"):
-        try: nets.append(ipaddress.ip_network(ip + "/24", strict=False))
-        except ValueError: pass
-    out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True).stdout
-    nets += [ipaddress.ip_interface(l.split()[3]).network for l in out.splitlines()
-             if not l.split()[1].startswith(("docker", "br-", "veth"))]
-    guests = [ipaddress.ip_network(g, strict=False) for g in site_var("GUEST_NETWORKS")]
-    nets = sorted({n for n in nets if not any(n.overlaps(g) for g in guests)})
-    spec = " ".join(str(n) for n in nets)
+if not spec:   # all site networks (ELK DNS_SERVERS /24s + this host's networks, without GUEST_NETWORKS)
+    spec = subprocess.run(["../elk/lib/site_networks.py"], capture_output=True, text=True).stdout.strip()
 ranges = []
 for item in ([] if spec == "off" else spec.split()):
     if "-" in item:
