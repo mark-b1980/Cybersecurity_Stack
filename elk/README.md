@@ -603,7 +603,7 @@ Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enr
 | `LOCAL_ADMIN_ALLOWED_HOSTS` | computers where local admin use is approved (admin workstations, lab PCs) – their local admin logons do not alert; a documented exception (reason, approver, date as comment, yearly review) |
 | `INVENTORY_EXCLUDED` | MACs, IPs or CIDRs allowed on the network without a GLPI entry ([7.7](#77-hunt-devices-not-in-the-inventory)) |
 | `EOL_WARN_DAYS`, `EOL_EXCLUDED`, `EOL_ALIASES` | support-end hunt: warning period (180 days), name words not reported, name → endoflife.date product corrections ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) |
-| `COMPLIANCE_EXCLUDED`, `COMPLIANCE_STALE_DAYS` | endpoint compliance hunt: computer names not checked, days without inventory / logs until a computer counts as offline (7) ([7.9](#79-hunt-non-compliant-endpoints)) |
+| `COMPLIANCE_EXCLUDED`, `COMPLIANCE_STALE_DAYS`, `COMPLIANCE_ENCRYPTION_EXCLUDED` | endpoint compliance hunt: computer names not checked (`COMPLIANCE_ENCRYPTION_EXCLUDED`: only the disk encryption check – approved exceptions), days without inventory / logs until a computer counts as offline (7) ([7.9](#79-hunt-non-compliant-endpoints)) |
 
 Rules use them as `{{NAME}}` placeholders, filled in by `lib/detection_rules.sh` on every import. After a change: `./restart.sh`.
 
@@ -748,7 +748,7 @@ The baseline and enrollment scripts write a status event on **every** run (Windo
 
 - Non-compliant computers → `logs-glpi.compliance-default` (one document per computer and run: failed check ids, details, OS, user, last inventory / log, GLPI link) → data view `Endpoint compliance`, filter on the newest `@timestamp` = today's list.
 - **Alert** "SOC - Endpoint not compliant" (medium) when a computer gets a failed check it did not have at the last run. Computers that become compliant are forgotten – a relapse alerts again. The **first run** only records (no alerts): work through the list in the data view.
-- Tuning: `COMPLIANCE_EXCLUDED` (computer names, e.g. a kiosk PC without the SOC agents – document why), `COMPLIANCE_STALE_DAYS`. Manual run: `scripts/hunt-endpoint-compliance.py --dry-run`. State: `elk/data/hunts/endpoint-compliance/state.json`. Without GLPI the hunt exits without error.
+- Tuning: `COMPLIANCE_EXCLUDED` (computer names, e.g. a kiosk PC without the SOC agents – document why), `COMPLIANCE_STALE_DAYS`, `COMPLIANCE_ENCRYPTION_EXCLUDED` (computer names approved without disk encryption). The enrollment option `-Skip encryption` on a host does **not** silence the hunt: it reports "disk encryption skipped on the host" until the computer is in `COMPLIANCE_ENCRYPTION_EXCLUDED`. Manual run: `scripts/hunt-endpoint-compliance.py --dry-run`. State: `elk/data/hunts/endpoint-compliance/state.json`. Without GLPI the hunt exits without error.
 
 **Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-stack` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helpers `stack_event.sh` and `heartbeat.sh` are skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py` and `glpi-siem-export.py`; site settings for the hunts are in `elk/detection_rules/custom_vars.conf`, like those of the rules.
 

@@ -11,8 +11,9 @@ computers switched off for longer are counted as "offline", not as non-compliant
                   e.g. baseline:BitLocker) or no baseline status at all (baseline not installed)
   enrollment      Windows / Linux: newest enrollment status NOT COMPLETE (per component) or no status
                   (host not enrolled with the SOC enrollment bundle)
-  encryption      GLPI: system disk not / only partially encrypted (all OS incl. macOS FileVault);
-                  not checked while the newest baseline status says "[skipped: encryption]"
+  encryption      GLPI: system disk not / only partially encrypted (all OS incl. macOS FileVault), or the
+                  newest baseline status says "[skipped: encryption]" (enrollment -Skip encryption).
+                  Only an approved exception in COMPLIANCE_ENCRYPTION_EXCLUDED (ELK side) silences it.
 
 Status sources: Windows Application log SOC-Baseline 1000/1001/1002 and SOC-Enrollment 2000/2001/2002,
 Linux syslog tags soc-baseline(-status) / soc-enroll(-status) - written by every run of the scripts.
@@ -22,7 +23,8 @@ Writes one document per NON-compliant computer and run to logs-glpi.compliance-d
 it did not have at the last run -> rule "SOC - Endpoint not compliant" (medium). The first run only
 records (no alert flood at a new site). Compliant computers are forgotten -> alert again on a relapse.
 
-Settings (elk/detection_rules/custom_vars.conf): COMPLIANCE_EXCLUDED (computer names), COMPLIANCE_STALE_DAYS (7).
+Settings (elk/detection_rules/custom_vars.conf): COMPLIANCE_EXCLUDED (computer names), COMPLIANCE_STALE_DAYS (7),
+COMPLIANCE_ENCRYPTION_EXCLUDED (computer names allowed without disk encryption).
 State: elk/data/hunts/endpoint-compliance/state.json
 Usage: scripts/hunt-endpoint-compliance.py [--dry-run]     (runs daily at 03:00 with all scripts in scripts/)
 """
@@ -117,6 +119,7 @@ def main():
         return 0
     stale = int((nd.hunt_conf("COMPLIANCE_STALE_DAYS") or ["7"])[0])
     excluded = {short(x) for x in nd.hunt_conf("COMPLIANCE_EXCLUDED")}
+    enc_excluded = {short(x) for x in nd.hunt_conf("COMPLIANCE_ENCRYPTION_EXCLUDED")}
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=stale)).isoformat()
 
@@ -157,9 +160,13 @@ def main():
                 for comp in enrollment_failures(enroll[name]):
                     failed[f"enrollment:{comp}"] = f"enrollment: {comp} failed"
         enc = gc.get("system_disk_encryption")
-        skipped = re.search(r"\[skipped: ([\w,]+)\]", baseline.get(name, ""))   # enrollment --skip encryption
-        if enc in ("not encrypted", "partially encrypted") and not (skipped and "encryption" in skipped.group(1).split(",")):
-            failed["encryption"] = f"system disk {enc} (GLPI)"
+        skipped = re.search(r"\[skipped: ([\w,]+)\]", baseline.get(name, ""))   # enrollment -Skip encryption
+        enc_skipped = bool(skipped and "encryption" in skipped.group(1).split(","))
+        if name not in enc_excluded:                   # approved exception: only on the ELK side
+            if enc in ("not encrypted", "partially encrypted"):
+                failed["encryption"] = f"system disk {enc} (GLPI)"
+            elif enc_skipped:
+                failed["encryption"] = "disk encryption skipped on the host (enrollment -Skip encryption) without an exception in COMPLIANCE_ENCRYPTION_EXCLUDED"
         if skipped:
             skips[c["host"].get("name")] = skipped.group(1)
         if not failed:
