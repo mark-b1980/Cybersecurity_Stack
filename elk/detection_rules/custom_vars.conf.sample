@@ -22,6 +22,13 @@ WORK_START=06:00
 WORK_END=20:00
 TIMEZONE=Europe/Vienna
 
+# Countries where VPN logins are normal (ISO 3166 codes, space-separated, e.g. AT or AT DE CH).
+# A VPN login from any other country -> high alert "SOC - VPN login from outside the home countries".
+# Asked by initial_setup.sh. No default: while empty the
+# rule is not loaded (warning). Travelling staff: add the country temporarily (date / reason as
+# comment) and re-run ./detection_rules.sh.
+HOME_COUNTRIES=
+
 # Top-level domains that are rarely legitimate for the client (DNS query -> low alert).
 SUSPICIOUS_TLDS=zip mov top xyz tk ml ga cf gq click country kim work rest cam su icu cyou sbs
 
@@ -44,3 +51,36 @@ GUEST_NETWORKS=
 # Hosts that legitimately administer others (admin PC, RMM / backup / management server) -
 # ignored as source by hunt-new-admin-conn.py.
 ADMIN_SOURCES=
+
+# --- Vulnerable-software hunt (scripts/hunt-vulnerable-software.py, GLPI inventory x NVD / KEV) ---
+# Words: software whose name contains one of them is not checked (case-insensitive), e.g. a
+# version that must stay for a machine controller. Add reason and date as a comment.
+VULN_EXCLUDED_SOFTWARE=
+# CVE IDs that were checked and do not apply / are mitigated (space-separated).
+VULN_EXCLUDED_CVES=
+# Minimum CVSS for findings that are not known exploited (KEV findings always alert).
+VULN_MIN_CVSS=9.0
+# yes = also check Linux packages (false positives: distributions backport fixes).
+VULN_SCAN_LINUX=no
+# Corrections for software names the automatic match misses: <name>=<cpe vendor>:<cpe product>,
+# "_" for spaces in the name, e.g. Notepad++=notepad-plus-plus:notepad++  (check: --explain <name>)
+VULN_ALIASES=
+
+# --- Endpoint baseline rules (custom/pentest-experts-com-baseline.ndjson) ---
+# Local accounts whose admin logons do NOT alert, lower case, space-separated - only technical
+# accounts that log on automatically (e.g. the GVM authenticated-scan account). Add reason and date.
+LOCAL_ADMIN_EXCLUDED_USERS=
+
+# --- Unknown-devices hunt (scripts/hunt-unknown-devices.py, network vs. GLPI inventory) ---
+# Devices that are allowed without a GLPI entry: MAC addresses, IPs or CIDRs (space-separated),
+# e.g. a guest printer or a vendor appliance. Add reason and date as a comment.
+INVENTORY_EXCLUDED=
+
+# --- Support-end hunt (scripts/hunt-support-end.py, GLPI inventory x endoflife.date) ---
+# Warn this many days before vendor support / warranty ends.
+EOL_WARN_DAYS=180
+# Words: items whose name contains one of them are not reported (case-insensitive). Reason + date.
+EOL_EXCLUDED=
+# Software names the automatic match misses: <words in the name>=<endoflife.date product>,
+# "_" for spaces, e.g. Acme_ERP_Server=acme-erp  (products: https://endoflife.date)
+EOL_ALIASES=

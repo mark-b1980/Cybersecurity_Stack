@@ -205,7 +205,7 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 | guest Wi-Fi / visitor network | `GUEST_NETWORKS` (same file) | device and admin-connection hunts | everything |
 | vulnerable-software false positive: wrong product / version scheme, or software that must stay | `VULN_EXCLUDED_SOFTWARE` (word of the name) or `VULN_ALIASES` (correct product) (same file) | vulnerable-software hunt | everything |
 | CVE checked: not applicable / mitigated / accepted | `VULN_EXCLUDED_CVES` (same file) | vulnerable-software hunt | everything |
-| VPN users who travel / work from another country | `HOME_COUNTRIES` (same file) – add the country temporarily, with reason and date | "VPN login from outside the home countries" | everything |
+| VPN users who travel / work from another country | `HOME_COUNTRIES` (same file, e.g. `HOME_COUNTRIES=AT IT`) – add the country temporarily, with reason and date | "VPN login from outside the home countries" | everything |
 | technical local account with admin rights that logs on automatically (GVM scan account) | `LOCAL_ADMIN_EXCLUDED_USERS` (same file, lower case) | "Local administrator logon" – never for accounts used by people | everything |
 | device that may be on the network without a GLPI entry | `INVENTORY_EXCLUDED` (same file: MAC, IP or CIDR) | `hunt-unknown-devices.py` | everything |
 | accepted support-end exception / wrong product match | `EOL_EXCLUDED` (word of the name) / `EOL_ALIASES` (same file) | `hunt-support-end.py` | everything |
