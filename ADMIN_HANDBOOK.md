@@ -132,7 +132,7 @@ All jobs are in one cron file, `/etc/cron.d/soc-stack`, written by `setup_on_deb
 | monthly | backup | `elk/lib/snapshot_status.sh`, UrBackup / TrueNAS reports |
 | quarterly | restore test | [ELK README 4](elk/README.md#4-restore) – restore a snapshot to a test system |
 | quarterly | review site values | `custom_vars.conf`, `ADMIN_SOURCES`, excluded destinations, `HOME_COUNTRIES`, `INVENTORY_EXCLUDED`, `LAPS_EXCEPTION` – still valid? |
-| weekly | endpoint compliance | data view `Endpoint compliance`, newest `@timestamp`: every listed computer fixed or excluded (`COMPLIANCE_EXCLUDED`, with reason) |
+| weekly | endpoint compliance | data view `Endpoint compliance`, newest `@timestamp`: every listed computer fixed or excluded (`COMPLIANCE_EXCLUDED`, with reason); hosts with skipped components / encryption (Discover, last 24 h: `message:"skipped"`) – skip still needed? |
 | quarterly | inventory reconciliation | data view `Devices not in the inventory` + GLPI: every device known, decommissioned ones removed |
 
 ## 6. Handling alerts
@@ -209,6 +209,7 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 | VPN users who travel / work from another country | `HOME_COUNTRIES` (same file, e.g. `HOME_COUNTRIES=AT IT`) – add the country temporarily, with reason and date | "VPN login from outside the home countries" | everything |
 | technical local account with admin rights that logs on automatically (GVM scan account) | `LOCAL_ADMIN_EXCLUDED_USERS` (same file, lower case) | "Local administrator logon" – never for accounts used by people | everything |
 | admin workstation / lab PC where local admin use is approved | `LOCAL_ADMIN_ALLOWED_HOSTS` (same file, computer names) – documented exception: reason, approver, date as comment, yearly review | "Local administrator logon" on these computers only | everything |
+| test PC / host without TPM yet: no BitLocker, or leave a component out | enrollment option `-Skip encryption` (Windows) / `--skip encryption,sysmon` (Linux) on that host, stored there; `none` removes it ([enrollment handbook 9](CLIENT_ENROLLMENT_HANDBOOK.md#9-skipping-components-or-disk-encryption-on-one-host)) | BitLocker / LUKS check, the component; compliance hunt skips the disk check | that host – temporary |
 | computer that cannot have the SOC agents / baseline (kiosk, special device) | `COMPLIANCE_EXCLUDED` (same file, computer names, with reason) | `hunt-endpoint-compliance.py` | everything |
 | device that may be on the network without a GLPI entry | `INVENTORY_EXCLUDED` (same file: MAC, IP or CIDR) | `hunt-unknown-devices.py` | everything |
 | accepted support-end exception / wrong product match | `EOL_EXCLUDED` (word of the name) / `EOL_ALIASES` (same file) | `hunt-support-end.py` | everything |

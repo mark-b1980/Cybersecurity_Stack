@@ -11,7 +11,10 @@
 # and a daily systemd timer (soc-enroll.timer) that downloads the newest version of this script
 # from the stack and runs it again.
 #
-# Run once as root:   sudo bash enroll.sh  [--skip elastic,velociraptor,...]
+# Run once as root:   sudo bash enroll.sh  [--skip elastic,velociraptor,glpi,sysmon,baseline,encryption]
+#   --skip leaves components out on this host ("encryption" = baseline without the disk encryption
+#   check). Stored in /var/lib/soc-enroll/skip and used by every later run (daily timer);
+#   --skip none removes it.
 # Contains the inventory login - delete copies after the run (installed copy: /usr/local/sbin/soc-enroll, mode 700).
 # Log: /var/log/soc-enroll.log   syslog tag soc-enroll ("NOT COMPLETE" -> SIEM rule "SOC - Endpoint baseline not met")
 # ---------------------------------------------------------------
@@ -24,10 +27,10 @@ read -r -d '' CA_PEM <<'CA'
 __CA_PEM__
 CA
 
-SKIP=""; SELF_UPDATE=1
+SKIP_ARG=""; SELF_UPDATE=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skip) SKIP=" ${2//,/ } "; shift 2 ;;
+    --skip) SKIP_ARG="${2:-}"; [[ -n "$SKIP_ARG" ]] || { echo "--skip needs a list or 'none'"; exit 2; }; shift 2 ;;
     --no-self-update) SELF_UPDATE=0; shift ;;
     *) echo "usage: $0 [--skip comp1,comp2] [--no-self-update]"; exit 2 ;;
   esac
@@ -47,6 +50,20 @@ mv "$DIR/SHA256SUMS.new" "$DIR/SHA256SUMS"; mv "$DIR/site.env.new" "$DIR/site.en
 # shellcheck disable=SC1091
 . "$DIR/site.env"           # COMPONENTS, SYSMON_LINUX, SITE_CA, VELOCIRAPTOR_*, GLPI_*
 
+# --- components skipped on this host (stored for the later runs) ----------------------------------
+if [[ -n "$SKIP_ARG" ]]; then
+  list="$(tr ',' ' ' <<<"$SKIP_ARG")"
+  if [[ " $list " == *" none "* ]]; then rm -f "$DIR/skip"
+  else
+    for c in $list; do
+      [[ " $COMPONENTS encryption " == *" $c "* ]] || { log "ERROR: --skip: unknown component '$c' (valid: $COMPONENTS encryption none)"; exit 2; }
+    done
+    echo "$list" > "$DIR/skip"
+  fi
+fi
+SKIP=" $(cat "$DIR/skip" 2>/dev/null) "
+[[ -n "${SKIP// }" ]] && log "Skipped on this host:${SKIP%% }  (change: --skip ... / --skip none)"
+
 fetch() {  # fetch <name> -> path in $FILES, downloaded unless the local copy matches SHA256SUMS
   local sha; sha="$(awk -v n="$1" '$2 == n {print $1}' "$DIR/SHA256SUMS")"
   [[ -n "$sha" ]] || { log "ERROR: $1 is not in the bundle"; return 1; }
@@ -65,7 +82,7 @@ if [[ $SELF_UPDATE -eq 1 ]]; then
   new="$(fetch enroll.sh)" || exit 1
   if ! cmp -s "$new" /usr/local/sbin/soc-enroll || [[ "$(readlink -f "$0")" != /usr/local/sbin/soc-enroll ]]; then
     install -m 700 "$new" /usr/local/sbin/soc-enroll
-    exec /usr/local/sbin/soc-enroll --no-self-update ${SKIP:+--skip "$(echo $SKIP | tr ' ' ',')"}
+    exec /usr/local/sbin/soc-enroll --no-self-update     # the stored skip list applies
   fi
 fi
 
@@ -138,7 +155,8 @@ fi
 
 # --- baseline (exit 1 = not compliant: reported by the baseline itself) --------------------------
 if want baseline; then
-  b="$(fetch soc-baseline-linux.sh)" && { bash "$b" >>"$LOG" 2>&1; true; } || fail baseline "download"
+  bskip=none; [[ "$SKIP" == *" encryption "* ]] && bskip=encryption
+  b="$(fetch soc-baseline-linux.sh)" && { bash "$b" --skip "$bskip" >>"$LOG" 2>&1; true; } || fail baseline "download"
 fi
 
 # --- daily timer -----------------------------------------------------------------------------------
@@ -158,7 +176,8 @@ if [[ ! -f "$DIR/last_state" || "$(cat "$DIR/last_state")" != "$state" ]]; then
   echo "$state" > "$DIR/last_state"
 fi
 # status of every run (no alert, tag soc-enroll-status): read by scripts/hunt-endpoint-compliance.py
-if [[ ${#FAILED[@]} -gt 0 ]]; then logger -t soc-enroll-status -p auth.info "SOC enrollment status: NOT COMPLETE: failed $state"
-else logger -t soc-enroll-status -p auth.info "SOC enrollment status: complete (bundle $BUILT)"; fi
+skipped=""; [[ -n "${SKIP// }" ]] && skipped=" - skipped on this host: $(echo $SKIP | tr ' ' ',')"
+if [[ ${#FAILED[@]} -gt 0 ]]; then logger -t soc-enroll-status -p auth.info "SOC enrollment status: NOT COMPLETE: failed $state$skipped"
+else logger -t soc-enroll-status -p auth.info "SOC enrollment status: complete (bundle $BUILT)$skipped"; fi
 if [[ ${#FAILED[@]} -gt 0 ]]; then log "Done with errors: $state"; exit 1; fi
 log "Done - all components installed and up to date."

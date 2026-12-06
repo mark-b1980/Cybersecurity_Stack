@@ -12,7 +12,9 @@
   and config changes are handled without any action.
 
   Run once as administrator (no AD), or as GPO startup script (AD, New-SocBaselineGpo.ps1 -EnrollScript):
-    powershell -ExecutionPolicy Bypass -File enroll.ps1
+    powershell -ExecutionPolicy Bypass -File enroll.ps1 [-Skip elastic,velociraptor,glpi,sysmon,hardening,baseline,encryption]
+  -Skip leaves components out on this host ('encryption' = baseline without BitLocker). It is stored
+  (registry) and used by every later run, also the daily task; -Skip none removes it.
   Contains the inventory login - keep it to administrators, delete copies after the run.
   Log: C:\ProgramData\SOC\Enrollment\enroll.log   Event log: Application, source SOC-Enrollment
   (2000 = OK, 2001 = a component failed -> SIEM rule "SOC - Endpoint baseline not met").
@@ -98,15 +100,24 @@ $Manifest = Get-Url 'manifest.json' $null | ConvertFrom-Json
 
 # --- self-update: always run the newest enroll.ps1 from the stack (installed copy in ProgramData) ---
 $installed = Join-Path $Dir 'enroll.ps1'
-$Skip = @($Skip | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+# -Skip is stored for the later runs (scheduled task); without -Skip the stored list applies
+$Skip = @($Skip | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($PSBoundParameters.ContainsKey('Skip')) {
+    $Skip = @($Skip | Where-Object { $_ -ne 'none' })
+    $valid = @($Manifest.site.components -split '\s+') + 'encryption'
+    foreach ($s in $Skip) { if ($valid -notcontains $s) { throw "-Skip: unknown component '$s' (valid: $($valid -join ', '), none)" } }
+    Set-Done 'skip' ($Skip -join ',')
+} else {
+    $Skip = @("$(Get-Done 'skip')" -split ',' | Where-Object { $_ })
+}
+if ($Skip.Count) { Log "Skipped on this host: $($Skip -join ', ')  (change: -Skip ... / -Skip none)" }
 if (-not $NoSelfUpdate) {
     $new = Get-File 'enroll.ps1'
     $self = $MyInvocation.MyCommand.Path
     $updated = $false
     if (-not (Test-Path $installed) -or (Get-Sha $installed) -ne (Get-Sha $new)) { Copy-Item $new $installed -Force; $updated = $true }
     if ($self -ne $installed -or $updated) {          # started from another copy, or this copy was just replaced
-        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $installed, '-NoSelfUpdate')
-        if ($Skip.Count) { $a += @('-Skip', ($Skip -join ',')) }
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $installed, '-NoSelfUpdate')   # stored -Skip applies
         & powershell.exe @a
         exit $LASTEXITCODE
     }
@@ -186,7 +197,8 @@ Step 'hardening' {
 # --- Baseline (screen lock, passwords, BitLocker + key escrow, USB / admin logon audit, LAPS) ------
 Step 'baseline' {
     $bl = Get-File 'soc-baseline-windows.ps1'; $cfg = Get-File 'soc-baseline.json'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bl -ConfigFile $cfg | Out-Null
+    $bskip = if ($Skip -contains 'encryption') { 'encryption' } else { 'none' }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bl -ConfigFile $cfg -Skip $bskip | Out-Null
     # exit 1 = not compliant: reported by the baseline itself (event 1001), not an enrollment failure
 }
 
@@ -208,6 +220,7 @@ if ((Get-Done 'last_state') -ne $state -or -not (Test-Path $Reg)) {
 }
 # status of every run (event 2002, information - no alert): read by scripts/hunt-endpoint-compliance.py
 $status = if ($Failed.Count) { "NOT COMPLETE: failed $state" } else { "complete (bundle $Built)" }
+if ($Skip.Count) { $status += " - skipped on this host: $($Skip -join ',')" }
 Write-EventLog -LogName Application -Source $Src -EventId 2002 -EntryType Information -Message "SOC enrollment status: $status"
 if ($Failed.Count) { Log "Done with errors: $state"; exit 1 }
 Log 'Done - all components installed and up to date.'

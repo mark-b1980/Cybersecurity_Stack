@@ -44,6 +44,7 @@ powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1 -LapsException
 | `-ConfigFile <path>` | `soc-baseline.json` (written by `glpi/lib/agent_installers.sh`): GLPI key escrow URL, login, CA, public key, `LapsException`. Without it, BitLocker on a PC without AD is not enabled (no place for the recovery key) |
 | `-LapsException <text>` | documented LAPS exception (section 4) |
 | `-NoScheduledTask` | don't register the task |
+| `-Skip encryption` / `-Skip none` | don't switch on / check BitLocker on this PC (temporary – stored in the config, reported as `[skipped: encryption]`); `none` removes it. The enrollment sets it from its own `-Skip` list ([enrollment handbook 9](../../CLIENT_ENROLLMENT_HANDBOOK.md#9-skipping-components-or-disk-encryption-on-one-host)) |
 
 Installs to `C:\ProgramData\SOC\Baseline\` with the scheduled task **SOC Baseline** (at startup + daily 12:00). Result: `C:\ProgramData\SOC\Baseline\status.json`; Application event log source `SOC-Baseline`, event 1000 (compliant) / 1001 (not compliant, message lists the failed checks) when the state changes, event 1002 (status, every run). BitLocker recovery: with AD in `Active Directory Users and Computers` → computer → `BitLocker Recovery`; without AD `glpi/lib/bitlocker_keys.py show <computer>` on the stack host ([GLPI README 5.4](../../glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)).
 
@@ -52,6 +53,7 @@ Installs to `C:\ProgramData\SOC\Baseline\` with the scheduled task **SOC Baselin
 ```bash
 sudo bash soc-baseline-linux.sh            # apply + check
 sudo bash soc-baseline-linux.sh --check    # check only
+sudo bash soc-baseline-linux.sh --skip encryption   # no LUKS check on this host (stored; --skip none removes it)
 ```
 
 Installs to `/usr/local/sbin/soc-baseline` with `soc-baseline.timer` (daily). Result: `/var/lib/soc-baseline/status.json`; syslog tag `soc-baseline` ("COMPLIANT" / "NOT COMPLIANT: …", on change) and `soc-baseline-status` (every run) – collected by the Elastic Agent. USB storage: `/etc/udev/rules.d/90-soc-usb.rules` → syslog tag `soc-usb`.

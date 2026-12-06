@@ -11,7 +11,8 @@ computers switched off for longer are counted as "offline", not as non-compliant
                   e.g. baseline:BitLocker) or no baseline status at all (baseline not installed)
   enrollment      Windows / Linux: newest enrollment status NOT COMPLETE (per component) or no status
                   (host not enrolled with the SOC enrollment bundle)
-  encryption      GLPI: system disk not / only partially encrypted (all OS incl. macOS FileVault)
+  encryption      GLPI: system disk not / only partially encrypted (all OS incl. macOS FileVault);
+                  not checked while the newest baseline status says "[skipped: encryption]"
 
 Status sources: Windows Application log SOC-Baseline 1000/1001/1002 and SOC-Enrollment 2000/2001/2002,
 Linux syslog tags soc-baseline(-status) / soc-enroll(-status) - written by every run of the scripts.
@@ -126,7 +127,7 @@ def main():
     os.makedirs(STATE_DIR, exist_ok=True)
     first = not os.path.exists(STATE)
     st = {"reported": {}} if first else json.load(open(STATE))
-    lines, bad, offline, new = [], {}, 0, 0
+    lines, bad, offline, new, skips = [], {}, 0, 0, {}
     for c in sorted(computers, key=lambda x: short(x["host"].get("name"))):
         name = short(c["host"].get("name"))
         if not name or name in excluded:
@@ -156,8 +157,11 @@ def main():
                 for comp in enrollment_failures(enroll[name]):
                     failed[f"enrollment:{comp}"] = f"enrollment: {comp} failed"
         enc = gc.get("system_disk_encryption")
-        if enc in ("not encrypted", "partially encrypted"):
+        skipped = re.search(r"\[skipped: ([\w,]+)\]", baseline.get(name, ""))   # enrollment --skip encryption
+        if enc in ("not encrypted", "partially encrypted") and not (skipped and "encryption" in skipped.group(1).split(",")):
             failed["encryption"] = f"system disk {enc} (GLPI)"
+        if skipped:
+            skips[c["host"].get("name")] = skipped.group(1)
         if not failed:
             continue
         before = set(st["reported"].get(name, []))
@@ -185,6 +189,9 @@ def main():
     print(f"Endpoint compliance hunt done - GLPI snapshot {snap}: {len(computers)} computers, {offline} offline "
           f"> {stale} days, {len(bad)} not compliant, {new} new"
           + (" (first run: recorded, no alerts)" if first else "") + (" (dry run)" if a.dry_run else ""))
+    if skips:
+        print("Checks skipped on hosts (enrollment --skip - temporary, remove with --skip none): "
+              + ", ".join(f"{h} ({v})" for h, v in sorted(skips.items())))
     return 0
 
 

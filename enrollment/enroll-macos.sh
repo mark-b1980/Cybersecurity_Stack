@@ -11,6 +11,7 @@
 # Sysmon, baseline script (screen lock / FileVault: set them by hand or MDM - handbook 5).
 #
 # Run once:   sudo bash enroll.sh  [--skip elastic,glpi]
+#   --skip is stored in /var/db/soc-enroll/skip and used by every later run; --skip none removes it.
 # Log: /var/log/soc-enroll.log
 # ---------------------------------------------------------------
 set -uo pipefail
@@ -23,10 +24,10 @@ __CA_PEM__
 CA
 )"
 
-SKIP=""; SELF_UPDATE=1
+SKIP_ARG=""; SELF_UPDATE=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skip) SKIP=" ${2//,/ } "; shift 2 ;;
+    --skip) SKIP_ARG="${2:-}"; [[ -n "$SKIP_ARG" ]] || { echo "--skip needs a list or 'none'"; exit 2; }; shift 2 ;;
     --no-self-update) SELF_UPDATE=0; shift ;;
     *) echo "usage: $0 [--skip comp1,comp2] [--no-self-update]"; exit 2 ;;
   esac
@@ -43,6 +44,18 @@ log "=== SOC enrollment (bundle $BUILT) on $(hostname)"
 get SHA256SUMS "$DIR/SHA256SUMS" && get site.env "$DIR/site.env" || { log "ERROR: stack not reachable"; exit 1; }
 # shellcheck disable=SC1091
 . "$DIR/site.env"
+if [[ -n "$SKIP_ARG" ]]; then                     # components skipped on this host, stored for the later runs
+  list="$(tr ',' ' ' <<<"$SKIP_ARG")"
+  if [[ " $list " == *" none "* ]]; then rm -f "$DIR/skip"
+  else
+    for c in $list; do
+      [[ " $COMPONENTS " == *" $c "* ]] || { log "ERROR: --skip: unknown component '$c' (valid: $COMPONENTS none)"; exit 2; }
+    done
+    echo "$list" > "$DIR/skip"
+  fi
+fi
+SKIP=" $(cat "$DIR/skip" 2>/dev/null) "
+[[ -n "${SKIP// }" ]] && log "Skipped on this host:${SKIP%% }  (change: --skip ... / --skip none)"
 fetch() {
   local want; want="$(awk -v n="$1" '$2 == n {print $1}' "$DIR/SHA256SUMS")"
   [[ -n "$want" ]] || { log "ERROR: $1 is not in the bundle"; return 1; }
@@ -57,7 +70,7 @@ if [[ $SELF_UPDATE -eq 1 ]]; then
   new="$(fetch enroll.sh)" || exit 1
   if ! cmp -s "$new" /usr/local/sbin/soc-enroll || [[ "$0" != /usr/local/sbin/soc-enroll ]]; then
     mkdir -p /usr/local/sbin; install -m 700 "$new" /usr/local/sbin/soc-enroll
-    exec /usr/local/sbin/soc-enroll --no-self-update ${SKIP:+--skip "$(echo $SKIP | tr ' ' ',')"}
+    exec /usr/local/sbin/soc-enroll --no-self-update     # the stored skip list applies
   fi
 fi
 FAILED=()

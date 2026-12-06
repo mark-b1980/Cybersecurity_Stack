@@ -5,6 +5,9 @@
 #
 # Usage (root):  sudo bash soc-baseline-linux.sh            apply + check
 #                sudo bash soc-baseline-linux.sh --check    only check, change nothing
+#                sudo bash soc-baseline-linux.sh --skip encryption   don't check disk encryption on
+#                     this host (stored, also used by the daily timer; --skip none removes it).
+#                     Reported in every status as "[skipped: encryption]" - temporary only.
 #
 #   Screen lock      GNOME (dconf, locked) and KDE: lock after 15 minutes; shells: TMOUT=900
 #   Password rules   pam_pwquality: at least 12 characters (length only - passphrases allowed),
@@ -18,11 +21,26 @@
 # not met") and to /var/lib/soc-baseline/status.json.
 # ---------------------------------------------------------------
 set -uo pipefail
-CHECK=0; [[ "${1:-}" == "--check" ]] && CHECK=1
+CHECK=0; SKIP_ARG=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check) CHECK=1; shift ;;
+    --skip) SKIP_ARG="${2:-}"; shift 2 ;;
+    *) echo "usage: $0 [--check] [--skip encryption|none]"; exit 2 ;;
+  esac
+done
 [[ "$(id -u)" -eq 0 ]] || { echo "Run as root (sudo)."; exit 1; }
 LOCK_SECONDS=900
 MIN_PW_LENGTH=12
 STATE_DIR=/var/lib/soc-baseline
+install -d -m 700 "$STATE_DIR"
+case "$SKIP_ARG" in
+  "") ;;
+  none) rm -f "$STATE_DIR/skip" ;;
+  encryption) echo encryption > "$STATE_DIR/skip" ;;
+  *) echo "--skip: only 'encryption' or 'none'"; exit 2 ;;
+esac
+SKIPPED="$(cat "$STATE_DIR/skip" 2>/dev/null)"
 declare -a NAMES=() OKS=() DETAILS=()
 result() { NAMES+=("$1"); OKS+=("$2"); DETAILS+=("$3"); }
 apply() { [[ $CHECK -eq 0 ]]; }
@@ -37,7 +55,9 @@ for m in / /home; do
   mountpoint -q "$m" || [[ "$m" == / ]] || continue
   crypt_of "$m" || enc_bad+=("$m")
 done
-if [[ ${#enc_bad[@]} -eq 0 ]]; then
+if [[ " $SKIPPED " == *" encryption "* ]]; then
+  result "Disk encryption" 1 "SKIPPED on this host (--skip encryption)${enc_bad:+ - not encrypted: ${enc_bad[*]}}"
+elif [[ ${#enc_bad[@]} -eq 0 ]]; then
   result "Disk encryption" 1 "root (and /home) on LUKS"
 else
   result "Disk encryption" 0 "not encrypted: ${enc_bad[*]} - reinstall with LUKS (README 2.2)"
@@ -157,13 +177,13 @@ for i in "${!NAMES[@]}"; do
 done
 printf '%s\n' "${lines[@]}"
 if [[ ${#failed[@]} -eq 0 ]]; then summary="COMPLIANT"; else summary="NOT COMPLIANT: $(IFS='|'; echo "${failed[*]}")"; fi
+[[ -n "$SKIPPED" ]] && summary="[skipped: $SKIPPED] $summary"   # read by hunt-endpoint-compliance.py
 echo "$summary"
-install -d -m 700 "$STATE_DIR"
 python3 - "$STATE_DIR/status.json" "$(hostname)" "$summary" "${lines[@]}" <<'PY' 2>/dev/null || true
 import json, sys, datetime
 out, host, summary, lines = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 json.dump({"time": datetime.datetime.now(datetime.timezone.utc).isoformat(), "host": host,
-           "compliant": summary == "COMPLIANT", "results": lines}, open(out, "w"), indent=1)
+           "compliant": "NOT COMPLIANT" not in summary, "results": lines}, open(out, "w"), indent=1)
 PY
 state="$(printf '%s\n' "${failed[@]%%:*}" | paste -sd,)"
 if [[ "$(cat "$STATE_DIR/last_state" 2>/dev/null)" != "$state" || ! -f "$STATE_DIR/last_state" ]]; then

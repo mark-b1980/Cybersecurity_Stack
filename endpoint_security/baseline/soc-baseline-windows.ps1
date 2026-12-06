@@ -31,16 +31,23 @@
   password is handled, e.g. "2026-12-06 J. Doe: no AD, unique admin password in Vaultwarden".
   Stored in the config and reported with every run (endpoint_security/baseline/README.md 4).
 
+.PARAMETER Skip
+  'encryption': don't enable or check BitLocker on this computer (temporary, e.g. test PCs or a
+  pending hardware change). Stored in the config, so the daily task keeps it; 'none' removes it.
+  Every status shows "[skipped: encryption]". The enrollment passes its own -Skip list.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1
   powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1 -LapsException "2026-12-06 J. Doe: no AD, password in Vaultwarden"
   powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1 -CheckOnly
+  powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1 -Skip encryption
 #>
 [CmdletBinding()]
 param(
     [switch]$CheckOnly,
     [string]$LapsException = '',
     [string]$ConfigFile = '',
+    [string[]]$Skip = @(),
     [switch]$NoScheduledTask
 )
 $ErrorActionPreference = 'Stop'
@@ -65,12 +72,18 @@ if (-not $ConfigFile) {
 
 # --- configuration (written by glpi/agent_installers.sh; optional with AD) -----------------
 $Config = [pscustomobject]@{ EscrowUrl = ''; EscrowUser = ''; EscrowPassword = ''; EscrowCaPem = '';
-                             EscrowPublicKeyXml = ''; LapsException = '' }
+                             EscrowPublicKeyXml = ''; LapsException = ''; Skip = @() }
 if (Test-Path $ConfigFile) {
     $json = Get-Content -Raw $ConfigFile | ConvertFrom-Json
     foreach ($p in $json.PSObject.Properties) { $Config | Add-Member -Force -NotePropertyName $p.Name -NotePropertyValue $p.Value }
 }
 if ($LapsException) { $Config.LapsException = $LapsException }
+if ($PSBoundParameters.ContainsKey('Skip')) {
+    $Skip = @($Skip | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -and $_ -ne 'none' })
+    foreach ($s in $Skip) { if ($s -ne 'encryption') { throw "-Skip: only 'encryption' or 'none' (got '$s')" } }
+    $Config.Skip = $Skip
+}
+$Skipped = @($Config.Skip | Where-Object { $_ })
 
 $Results = New-Object System.Collections.Generic.List[object]
 function Add-Result([string]$Check, [bool]$Ok, [string]$Detail) {
@@ -230,7 +243,10 @@ function Save-RecoveryKey($Vol, $Protector) {
     }
 }
 $escrowTarget = if ($IsDomain) { 'AD' } elseif ($Config.EscrowUrl) { 'GLPI' } else { $null }
-if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) {
+if ($Skipped -contains 'encryption') {
+    $st = if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) { (Get-BitLockerVolume -MountPoint $env:SystemDrive).VolumeStatus } else { 'BitLocker not available' }
+    Add-Result 'BitLocker' $true "SKIPPED on this computer (-Skip encryption) - $($env:SystemDrive) $st"
+} elseif (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) {
     Add-Result 'BitLocker' $false 'BitLocker not available (Windows Home edition?) - upgrade to Pro, IT security policy 3.1'
 } else {
     $os = Get-BitLockerVolume -MountPoint $env:SystemDrive
@@ -286,7 +302,7 @@ if (-not $CheckOnly -and -not $NoScheduledTask) {
     & icacls.exe $InstallDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
     $self = $MyInvocation.MyCommand.Path
     if ($self -and ((Split-Path $self) -ne $InstallDir)) { Copy-Item $self (Join-Path $InstallDir 'soc-baseline-windows.ps1') -Force }
-    $Config | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $InstallDir 'soc-baseline.json')   # keeps LapsException
+    $Config | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $InstallDir 'soc-baseline.json')   # keeps LapsException and Skip
     $action  = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\soc-baseline-windows.ps1`" -NoScheduledTask"
     $startup = New-ScheduledTaskTrigger -AtStartup; $startup.Delay = 'PT10M'
     $daily   = New-ScheduledTaskTrigger -Daily -At '12:00'
@@ -300,6 +316,7 @@ if (-not $CheckOnly -and -not $NoScheduledTask) {
 $failed = @($Results | Where-Object { -not $_.Ok })
 $Results | Format-Table -AutoSize -Wrap
 $summary = if ($failed.Count) { 'NOT COMPLIANT: ' + (($failed | ForEach-Object { "$($_.Check): $($_.Detail)" }) -join ' | ') } else { 'COMPLIANT' }
+if ($Skipped.Count) { $summary = "[skipped: $($Skipped -join ',')] $summary" }   # read by hunt-endpoint-compliance.py
 $full = $summary + "`r`n`r`n" + (($Results | ForEach-Object { "[$(if ($_.Ok) { 'OK' } else { 'FAIL' })] $($_.Check): $($_.Detail)" }) -join "`r`n")
 if (Test-Path $InstallDir) {
     [pscustomobject]@{ time = (Get-Date).ToUniversalTime().ToString('o'); host = $env:COMPUTERNAME; domain = $IsDomain

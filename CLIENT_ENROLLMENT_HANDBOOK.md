@@ -18,6 +18,7 @@ How a Windows, Linux or macOS host of a client site gets fully enrolled into the
 - [6. Local administrator passwords: LAPS or documented exception](#6-local-administrator-passwords-laps-or-documented-exception)
 - [7. Checking and troubleshooting](#7-checking-and-troubleshooting)
 - [8. Updates, re-enrollment and removing a host](#8-updates-re-enrollment-and-removing-a-host)
+- [9. Skipping components or disk encryption on one host](#9-skipping-components-or-disk-encryption-on-one-host)
 
 ## 1. What gets installed
 
@@ -138,7 +139,7 @@ curl -fsSk --pinnedpubkey "sha256//<pin>" -u "inventory:<password>" -o /tmp/soc-
 
 Installs: site CAs (`update-ca-certificates` / `update-ca-trust`), Elastic Agent, Velociraptor (deb / rpm), GLPI Agent, Sysmon for Linux (Microsoft repository, repo config), baseline `soc-baseline-linux.sh` (screen lock, `pam_pwquality` ≥ 12 characters, USB logging via udev, LUKS check). A running `auditd` daemon (default on RHEL / Rocky / Alma) is switched off: the Elastic Agent receives the kernel audit events itself (integration Auditd Manager, rules from the stack) – only one program can. Installs itself to `/usr/local/sbin/soc-enroll` with `soc-enroll.timer` (daily). Log: `/var/log/soc-enroll.log`; syslog tag `soc-enroll`.
 
-Options: `--skip elastic,sysmon` (components for this host only). **Disk encryption** can't be added to an installed Linux – the baseline reports hosts without LUKS; encrypt at the next reinstall (installer option "encrypted LVM").
+Options: `--skip elastic,sysmon` (components for this host only, stored – section 9). **Disk encryption** can't be added to an installed Linux – the baseline reports hosts without LUKS; encrypt at the next reinstall (installer option "encrypted LVM").
 
 Many Linux servers at once: run the command over SSH, e.g. `for h in srv1 srv2; do ssh -t admin@$h '<command>'; done`.
 
@@ -197,3 +198,17 @@ Run by hand on the host: Windows `powershell -ExecutionPolicy Bypass -File C:\Pr
 - **Stack updates** (`update_stack.sh`) rebuild the bundle; hosts update themselves within a day.
 - **After a stack reinstall** (`hard_reset.sh` of ELK, Velociraptor or GLPI: new CA, tokens, login): the scheduled job on the hosts can no longer reach the new stack (new pin / CA / password). Run the new enrollment command on every host once (with AD: new `enroll.ps1` into the GPO, section 3.1). Agents that are bound to the old CA must be removed first: Elastic Agent (`elastic-agent.exe uninstall`), Velociraptor ([README](velociraptor/README.md)).
 - **Removing a host** (sold, scrapped): Windows: delete the tasks `SOC Enrollment` and `SOC Baseline`, uninstall Elastic Agent, Velociraptor, GLPI Agent, `Sysmon64 -u`; Linux: `systemctl disable --now soc-enroll.timer soc-baseline.timer`, remove the packages; then remove it in Fleet, Velociraptor and GLPI (or mark it "decommissioned" in GLPI). Disposal: IT security policy 18.
+
+## 9. Skipping components or disk encryption on one host
+
+For test PCs, a host waiting for a hardware change (no TPM yet) or a pilot: leave components out on **this host only** (for the whole site: `COMPONENTS` in `enroll.conf`, section 2.1). Add the option to the enrollment command:
+
+| OS | Option | Example |
+|---|---|---|
+| Windows | `-Skip <list>` | `powershell -ExecutionPolicy Bypass -File "%TEMP%\soc-enroll.ps1" -Skip encryption` |
+| Linux / macOS | `--skip <list>` | `sudo bash /tmp/soc-enroll.sh --skip encryption,sysmon` |
+
+- Names: `elastic`, `velociraptor`, `glpi`, `sysmon`, `hardening` (Windows), `baseline`, and `encryption` = the baseline runs, but without disk encryption (Windows: BitLocker is not switched on and not checked; Linux: no LUKS check). An unknown name stops the script.
+- The list is **stored on the host** (Windows registry `HKLM\SOFTWARE\SOC\Enrollment` value `skip`, Linux `/var/lib/soc-enroll/skip`, macOS `/var/db/soc-enroll/skip`) and used by every later run, also the daily job. A new `-Skip` / `--skip` replaces it; **`-Skip none` / `--skip none` removes it** – the next run installs everything (and switches BitLocker on).
+- Nothing is removed: skipping a component that is already installed only stops updating it. Uninstall it by hand if needed (section 8).
+- It stays visible: the log, the enrollment status (`… - skipped on this host: encryption`) and the baseline status (`[skipped: encryption] COMPLIANT`). The compliance hunt doesn't report the unencrypted disk of such a host and lists the skipped hosts in its output – it still reports missing agents. Treat it as temporary: the weekly review lists these hosts (Discover `message:"skipped"`, [ADMIN_HANDBOOK 5](ADMIN_HANDBOOK.md#5-weekly-and-monthly-tasks)).
