@@ -214,6 +214,7 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 | accepted support-end exception / wrong product match | `EOL_EXCLUDED` (word of the name) / `EOL_ALIASES` (same file) | `hunt-support-end.py` | everything |
 | site without AD (no LAPS possible) | `LAPS_EXCEPTION` in `enrollment/site/enroll.conf` ([enrollment handbook 6](CLIENT_ENROLLMENT_HANDBOOK.md#6-local-administrator-passwords-laps-or-documented-exception)) | baseline reports LAPS as compliant | everything |
 | prebuilt rule useless at this site | exact rule name in `elk/detection_rules/disabled_rules.site.conf` (client file, section 11) | rule stays disabled | everything |
+| Linux program that floods the kernel audit log (backup agent, monitoring) | `-a never,exit -F arch=b64 -S execve,connect -F exe=<path>` in `elk/detection_rules/auditd_rules.site.conf` (client file, section 11) | its process starts / connections are not recorded on the Linux hosts | everything |
 
 **Apply changes:** after editing `elk/detection_rules/custom_vars.conf` or `disabled_rules.site.conf` restart ELK: `cd ~/Cybersecurity_Stack/elk && ./restart.sh`. The hunts read the same file on their next run – nothing to apply for them. Values are space-separated; a `#` starts a comment.
 
@@ -495,6 +496,7 @@ cd ~/Cybersecurity_Stack
 | client-specific scripts (daily at 03:00) | `scripts/<name>.sh` / `.py` – a **new file**, never a changed copy of a repository script; name it e.g. `site-<name>.sh` | `script_samples/` (`fetch_webhost_logs.sh`, `webhosts.conf.sample`, `heartbeat.sh`) |
 | passwords, addresses, versions per component | `<component>/.env` | written by `initial_setup.sh` |
 | enrollment: CAs, components, ASR mode, LAPS exception | `enrollment/site/` | `enrollment/enroll.conf.sample` |
+| kernel audit rules / exclusions for this client (Linux) | `elk/detection_rules/auditd_rules.site.conf` – placed before the defaults | `elk/detection_rules/auditd_rules.conf` |
 | prebuilt rules disabled for this client | `elk/detection_rules/disabled_rules.site.conf` (same format; rules useless at **all** sites go into the tracked `disabled_rules.conf` in the repository) | `disabled_rules.conf` |
 
 A repository script needs a client change? Ask the SOC for an option in the script (setting in `custom_vars.conf` / `.env`) instead of editing it – that's how all settings above came about.

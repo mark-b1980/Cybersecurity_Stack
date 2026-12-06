@@ -94,6 +94,17 @@ while IFS= read -r name; do
   bulk disable "alert.attributes.name:\"$name\" AND alert.attributes.enabled:true"
 done < <(conf_lines "$CONF/disabled_rules.conf"; conf_lines "$CONF/disabled_rules.site.conf")
 
+# 3b. LLM rules (ES|QL COMPLETION) need an inference endpoint of Elastic Cloud (EIS) - they FAIL on
+#     every run on a self-hosted stack. Disable all of them, also ones added by future rule updates.
+llm_ids=$(kb GET "/api/detection_engine/rules/_find?per_page=1000&filter=alert.attributes.params.type:esql%20AND%20alert.attributes.enabled:true" \
+  | python3 -c 'import sys,json,re
+print(" ".join(r["id"] for r in json.load(sys.stdin).get("data",[]) if re.search(r"\|\s*COMPLETION\b", r.get("query",""))))')
+if [[ -n "$llm_ids" ]]; then
+  echo "Disabling LLM rules (need Elastic Cloud inference): $(wc -w <<<"$llm_ids")"
+  kb POST /api/detection_engine/rules/_bulk_action \
+    "{\"action\":\"disable\",\"ids\":$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split()))' "$llm_ids")}" >/dev/null
+fi
+
 # 4. Import own rules (overwrite = the repository version wins).
 #    {{NAME}} placeholders are filled from custom_vars.conf (below).
 if [[ ! -f "$CONF/custom_vars.conf" ]]; then

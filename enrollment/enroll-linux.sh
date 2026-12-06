@@ -91,6 +91,14 @@ if want elastic && [[ ! -x /opt/Elastic/Agent/elastic-agent ]]; then
   log "Installing Elastic Agent ..."
   s="$(fetch elastic-enroll.sh)" && bash "$s" >>"$LOG" 2>&1 || fail elastic "elastic-enroll.sh"
 fi
+# The agent's auditd_manager integration receives the kernel audit events itself (only one receiver
+# is possible). A running auditd daemon (default on RHEL / Rocky / Alma) blocks it - switch it off;
+# the audit events go to the SIEM instead of /var/log/audit.
+if want elastic && systemctl is-enabled auditd >/dev/null 2>&1; then
+  systemctl disable auditd >/dev/null 2>&1
+  service auditd stop >/dev/null 2>&1 || systemctl stop auditd >/dev/null 2>&1   # RHEL refuses "systemctl stop"
+  log "auditd daemon disabled - kernel audit events go to the Elastic Agent (auditd_manager)"
+fi
 
 # --- Velociraptor (deb / rpm with the server config; new package = update) -----------------------
 if want velociraptor; then

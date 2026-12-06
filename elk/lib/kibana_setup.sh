@@ -6,7 +6,8 @@
 #     their ingest pipelines parse the pfSense syslog and the web host logs)
 #   - Elastic Agent policies for endpoints:
 #   Windows Endpoints : System (incl. Windows Security log) + Windows (Sysmon, PowerShell, …)
-#   Linux Endpoints   : System (auth, syslog, metrics)
+#   Linux Endpoints   : System (auth, syslog, metrics) + Auditd Manager (kernel audit, rules in
+#                       detection_rules/auditd_rules.conf)
 #   macOS Endpoints   : System
 #
 # Enrollment commands for each policy: lib/agent_enrollment.sh
@@ -79,19 +80,49 @@ print(json.dumps({k: v for k, v in d.items() if k in keep}))')
     || echo "  WARNING: could not enable Defender / AppLocker streams"
 }
 
+# auditd_manager integration (Linux Endpoints): write the kernel audit rules from
+# detection_rules/auditd_rules.site.conf (first - exclusions) + auditd_rules.conf (idempotent).
+apply_auditd_rules() {
+  local pp body
+  pp=$(kb GET "/api/fleet/package_policies?perPage=100" | json "next((p['id'] for p in d['items'] if p['name']=='auditd_manager-linux-endpoints'), '')")
+  [[ -n "$pp" ]] || return 0
+  body=$(kb GET "/api/fleet/package_policies/$pp?format=simplified" | python3 -c '
+import sys, json, os
+rules = []
+for f in ("detection_rules/auditd_rules.site.conf", "detection_rules/auditd_rules.conf"):
+    if os.path.exists(f):
+        rules += [l.strip() for l in open(f) if l.strip() and not l.lstrip().startswith("#")]
+d = json.load(sys.stdin)["item"]
+v = d["inputs"]["auditd-audit/auditd"]["streams"]["auditd_manager.auditd"]["vars"]
+new = "\n".join(rules)
+if v.get("audit_rules") == new:
+    sys.exit(0)                      # unchanged - no new policy revision
+v["audit_rules"] = new
+keep = ("name", "namespace", "description", "policy_ids", "package", "inputs", "vars")
+print(json.dumps({k: v for k, v in d.items() if k in keep}))')
+  [[ -n "$body" ]] || return 0
+  echo "  applying kernel audit rules ($(grep -cvE '^\s*(#|$)' detection_rules/auditd_rules.conf) default + site) to Linux Endpoints"
+  kb PUT "/api/fleet/package_policies/$pp?format=simplified" "$body" | grep -q '"item"' \
+    || echo "  WARNING: could not apply the auditd rules (detection_rules/auditd_rules*.conf)"
+}
+
 ensure_policy "Windows Endpoints" "Windows clients and servers: Security log, Sysmon, PowerShell" system windows
-ensure_policy "Linux Endpoints"   "Linux servers and clients"                                     system
+ensure_policy "Linux Endpoints"   "Linux servers and clients: syslog, auth, kernel audit"         system auditd_manager
 ensure_policy "macOS Endpoints"   "macOS clients"                                                 system
 enable_windows_streams
+apply_auditd_rules
 
 # Prepare the data streams of the endpoint integrations, so the detection rules can run before the
 # first event arrives (EQL / ES|QL rules FAIL on unknown fields - after a new install every rule that
 # needs e.g. Sysmon fields failed until the first Sysmon event created its data stream):
-#  1. create every logs-system.* / logs-windows.* data stream (namespace default) empty - the
+#  1. create every logs-system.* / logs-windows.* / logs-auditd_manager.* data stream (namespace default) empty - the
 #     integration template maps its ECS fields
 #  2. map the fields that prebuilt Windows Security log rules query but that appear only with rare
 #     events (scheduled task / RPC / NTLM relay events) - component template logs-system.security@custom
-#     (official hook, kept by Fleet) + mapping of the existing data stream
+#     (official hook, kept by Fleet) + mapping of the existing data stream; the same for the
+#     auditd data stream: fields the multi-source EQL / ES|QL rules query but auditd_manager does not
+#     map (process.parent.*, process.command_line, args_count, capabilities, file.name)
+#     -> logs-auditd_manager.auditd@custom
 ES="https://localhost:$(grep -s '^ES_PORT=' .env | cut -d= -f2- || echo 9200)"
 es() { curl -s --cacert data/certs/ca/ca.crt -u "elastic:${ELASTIC_PASSWORD}" -H 'Content-Type: application/json' -X "$1" "$ES/$2" ${3:+-d "$3"}; }
 SEC_FIELDS='{"properties": {
@@ -105,8 +136,17 @@ SEC_FIELDS='{"properties": {
 es PUT _component_template/logs-system.security@custom "{\"template\": {\"mappings\": $SEC_FIELDS},
   \"_meta\": {\"managed_by\": \"kibana_setup.sh\", \"description\": \"fields of rare events used by prebuilt rules\"}}" \
   | grep -q acknowledged || echo "WARNING: could not write component template logs-system.security@custom"
+AUDITD_FIELDS='{"properties": {
+  "process": {"properties": {"command_line": {"type": "wildcard"}, "args_count": {"type": "long"},
+    "thread": {"properties": {"capabilities": {"properties": {"effective": {"type": "keyword"}, "permitted": {"type": "keyword"}}}}},
+    "parent": {"properties": {"name": {"type": "keyword"}, "executable": {"type": "keyword"},
+      "args": {"type": "keyword"}, "command_line": {"type": "wildcard"}}}}},
+  "file": {"properties": {"name": {"type": "keyword"}, "extension": {"type": "keyword"}}}}}'
+es PUT _component_template/logs-auditd_manager.auditd@custom "{\"template\": {\"mappings\": $AUDITD_FIELDS},
+  \"_meta\": {\"managed_by\": \"kibana_setup.sh\", \"description\": \"fields queried by multi-source prebuilt rules\"}}" \
+  | grep -q acknowledged || echo "WARNING: could not write component template logs-auditd_manager.auditd@custom"
 created=0
-for t in $(for pat in logs-system.* logs-windows.*; do es GET "_index_template/$pat" | json "' '.join(t['name'] for t in d.get('index_templates', []))"; done); do
+for t in $(for pat in logs-system.* logs-windows.* logs-auditd_manager.*; do es GET "_index_template/$pat" | json "' '.join(t['name'] for t in d.get('index_templates', []))"; done); do
   ds="$t-default"
   if ! es GET "_data_stream/$ds" | grep -q '"name"'; then
     es PUT "_data_stream/$ds" | grep -q acknowledged && created=$((created+1))
@@ -115,6 +155,8 @@ done
 [[ $created -gt 0 ]] && echo "Created $created empty endpoint data streams (rules can run before the first event)"
 es PUT "logs-system.security-default/_mapping" "$SEC_FIELDS" | grep -q acknowledged \
   || echo "WARNING: could not map the rare Windows Security fields on logs-system.security-default"
+es PUT "logs-auditd_manager.auditd-default/_mapping" "$AUDITD_FIELDS" | grep -q acknowledged \
+  || echo "WARNING: could not map the rule fields on logs-auditd_manager.auditd-default"
 
 # Threat intelligence feeds, run by the agent of the Fleet Server container (no extra host).
 # Each feed needs a free API key in .env (asked by initial_setup.sh); without key: skipped.

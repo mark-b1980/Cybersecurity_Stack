@@ -461,7 +461,7 @@ Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the 
 | Policy | Integrations | Collected |
 |---|---|---|
 | `Windows Endpoints` | System, Windows | Security, System, Application log · **Sysmon** · PowerShell / PowerShell Operational · **Windows Defender** · **AppLocker** · forwarded events · metrics |
-| `Linux Endpoints` | System | auth log, syslog / journald, metrics |
+| `Linux Endpoints` | System, **Auditd Manager** | auth log, syslog / journald, metrics · **kernel audit**: every process start, kernel modules, RWX memory, successful outgoing connections, changes to accounts / sudoers / SSH / cron / systemd (rules: `detection_rules/auditd_rules.conf`) |
 | `macOS Endpoints` | System | system logs, metrics |
 
 **Prerequisites on the host:** outbound HTTPS to `artifacts.elastic.co` (agent download), TCP **8220** and **9200** to `<ELK_IP>`. On Windows: install **Sysmon** first (`endpoint_security/Sysmon/Windows/install.ps1`) – without it the Sysmon rules have no data.
@@ -513,7 +513,11 @@ Windows, Linux and macOS hosts send their logs via the **Elastic Agent** to the 
 | Building-block rules | no own alerts |
 | Elastic Defend rules (~1 000) | only when Elastic Defend is deployed – enable the tag in `enabled_tags.conf` and watch the cluster load |
 
-Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShell Logs` (≈ 220 rules). When a source is connected, remove the `#` in front of its tag (Active Directory, Microsoft 365, Entra ID, Auditd, Elastic Defend) and run `./restart.sh`.
+Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShell Logs`, `Auditd Manager` (≈ 330 rules). When a source is connected, remove the `#` in front of its tag (Active Directory, Microsoft 365, Entra ID, Elastic Defend) and run `./restart.sh`.
+
+**LLM rules** (ES|QL `COMPLETION`, e.g. "LLM-Based Curl Activity Triage") need an inference endpoint of Elastic Cloud and fail on a self-hosted stack – `lib/detection_rules.sh` disables all of them on every run, also new ones from rule updates.
+
+**Kernel audit rules (Linux, `auditd_manager`):** `detection_rules/auditd_rules.conf` (all sites) is written into the integration of the `Linux Endpoints` policy by `lib/kibana_setup.sh`; the agents load it within minutes. Client additions go into `detection_rules/auditd_rules.site.conf` (git-ignored), which is placed **before** the defaults – the first matching rule wins, so a noisy program is excluded with e.g. `-a never,exit -F arch=b64 -S connect -F exe=/usr/bin/backup-tool`. Process starts and outgoing connections are the largest volume; check the size of `logs-auditd_manager.auditd-*` after a week. The enrollment switches off a running `auditd` daemon (default on RHEL / Rocky / Alma) – only one program can receive the kernel audit events. Fields that multi-source rules query but auditd does not deliver (`process.parent.*`, `process.command_line`, `process.args_count`, capabilities, `file.name`) are mapped by `lib/kibana_setup.sh` (`logs-auditd_manager.auditd@custom`), so these ES|QL rules do not fail.
 
 **Tuning (per client, after 1–2 weeks of operation)**
 

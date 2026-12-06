@@ -38,4 +38,5 @@ elk/detection_rules/custom_vars.conf
 #   enrollment site files (pfSense CA, enroll.conf)
 elk/detection_rules/custom/site-*.ndjson
 elk/detection_rules/disabled_rules.site.conf
+elk/detection_rules/auditd_rules.site.conf
 enrollment/site/

@@ -136,7 +136,7 @@ Debian / Ubuntu, RHEL / Rocky / Alma, SUSE (x86_64). As root, the Linux line fro
 curl -fsSk --pinnedpubkey "sha256//<pin>" -u "inventory:<password>" -o /tmp/soc-enroll.sh https://<stack>:8443/enroll/linux/enroll.sh && sudo bash /tmp/soc-enroll.sh
 ```
 
-Installs: site CAs (`update-ca-certificates` / `update-ca-trust`), Elastic Agent, Velociraptor (deb / rpm), GLPI Agent, Sysmon for Linux (Microsoft repository, repo config), baseline `soc-baseline-linux.sh` (screen lock, `pam_pwquality` ≥ 12 characters, USB logging via udev, LUKS check). Installs itself to `/usr/local/sbin/soc-enroll` with `soc-enroll.timer` (daily). Log: `/var/log/soc-enroll.log`; syslog tag `soc-enroll`.
+Installs: site CAs (`update-ca-certificates` / `update-ca-trust`), Elastic Agent, Velociraptor (deb / rpm), GLPI Agent, Sysmon for Linux (Microsoft repository, repo config), baseline `soc-baseline-linux.sh` (screen lock, `pam_pwquality` ≥ 12 characters, USB logging via udev, LUKS check). A running `auditd` daemon (default on RHEL / Rocky / Alma) is switched off: the Elastic Agent receives the kernel audit events itself (integration Auditd Manager, rules from the stack) – only one program can. Installs itself to `/usr/local/sbin/soc-enroll` with `soc-enroll.timer` (daily). Log: `/var/log/soc-enroll.log`; syslog tag `soc-enroll`.
 
 Options: `--skip elastic,sysmon` (components for this host only). **Disk encryption** can't be added to an installed Linux – the baseline reports hosts without LUKS; encrypt at the next reinstall (installer option "encrypted LVM").
 
