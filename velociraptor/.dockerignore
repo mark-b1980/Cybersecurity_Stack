@@ -1,0 +1,3 @@
+# Build context = only the Dockerfile (keeps data/ and secrets out of the image build)
+*
+!Dockerfile

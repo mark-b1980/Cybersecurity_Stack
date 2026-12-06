@@ -1,21 +1,27 @@
+# Velociraptor server (DFIR). Start / update only with ./restart.sh - it exports the
+# pinned release from version.conf, which the build args below need.
 services:
-  velociraptor-server:
-    image: wlambert/velociraptor:latest
-    container_name: velociraptor-server
-    
+  velociraptor:
+    build:
+      context: .
+      args:
+        VELOCIRAPTOR_SERVER_URL: ${VELOCIRAPTOR_SERVER_URL:?run ./restart.sh (reads version.conf)}
+        VELOCIRAPTOR_SERVER_SHA256: ${VELOCIRAPTOR_SERVER_SHA256:?run ./restart.sh (reads version.conf)}
+    image: soc-velociraptor:${VELOCIRAPTOR_VERSION:?run ./restart.sh (reads version.conf)}
+    container_name: velociraptor
+    user: "1000:1000"
     volumes:
-      - ./data:/velociraptor/:rw
-    
-    environment:
-      - VELOX_USER=admin
-      - VELOX_PASSWORD=${PASSWORD}
-      - VELOX_ROLE=administrator
-      - VELOX_SERVER_URL=https://${SERVER_IP}:8000/
-      - VELOX_FRONTEND_HOSTNAME=${SERVER_IP}
-    
+      - ./data/config:/velociraptor/config:ro       # server.config.yaml (keys!) + client.config.yaml
+      - ./data/live/datastore:/velociraptor/datastore
+      - ./data/live/logs:/velociraptor/logs
     ports:
-      - "8000:8000"
-      - "8001:8001"
-      - "8889:8889"
-    
+      - "8000:8000"   # clients (frontend)
+      - "8889:8889"   # web GUI
+    healthcheck:
+      # frontend serves its certificate without login; GUI only has to answer (401 = up)
+      test: ["CMD-SHELL", "curl -sfk -o /dev/null https://localhost:8000/server.pem && curl -sk -o /dev/null https://localhost:8889/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped

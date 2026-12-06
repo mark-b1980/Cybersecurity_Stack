@@ -1,32 +1,44 @@
 #!/bin/bash
-# Determine script path and cd to the script directory
+# ---------------------------------------------------------------
+# initial_setup.sh - first installation of Velociraptor at a site.
+#
+# Usage: ./initial_setup.sh [<server address>]
+#
+# <server address> = IP or DNS name the clients use to reach this host (port 8000);
+# it is embedded in every client installer. Asked for if not given.
+# Writes .env (admin password, server address) and runs restart.sh, which generates
+# the keys, starts the server and writes the client installers.
+# Refuses to run over an existing installation - use ./hard_reset.sh to start over.
+# ---------------------------------------------------------------
+set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Create data directories and generate admin password
-bash ../create_pw_and_data_dir.sh
+if [ -f .env ] || [ -s data/config/server.config.yaml ] || [ -f data/server.config.yaml ]; then
+  echo "ERROR: Velociraptor is already installed here (.env / data/ exist)."
+  echo "       ./restart.sh to restart or update, ./hard_reset.sh to start over (new keys -> reinstall all clients)."
+  exit 1
+fi
 
-# Ask for SERVER_IP if not set
-read -p "Enter the SERVER_IP or FQDN for Velociraptor server: " SERVER_IP
-echo "SERVER_IP=$SERVER_IP" >> ./.env
+SERVER_ADDRESS="${1:-}"
+if [ -z "$SERVER_ADDRESS" ]; then
+  DEFAULT="$(hostname -I | awk '{print $1}')"
+  read -r -p "IP or DNS name the clients use to reach this host [${DEFAULT}]: " SERVER_ADDRESS
+  SERVER_ADDRESS="${SERVER_ADDRESS:-$DEFAULT}"
+fi
 
-# Read data from .env file
-source ./.env
+umask 077
+cat > .env <<ENV
+# Velociraptor site values (git-ignored) - keep a copy in the password manager
+ADMIN_USER=admin
+ADMIN_PASSWORD=$(tr -dc A-Za-z0-9 </dev/urandom | head -c 24)
+SERVER_ADDRESS=${SERVER_ADDRESS}
+ENV
 
-# Start Velociraptor service
-echo "Starting Velociraptor Docker Setup..."
-docker-compose up -d
-sleep 20
+./restart.sh
 
-# Display access information
 echo "--------------------------------------------------------"
-echo "Your admin password is:"
-echo "$PASSWORD"
+echo "Velociraptor GUI: https://${SERVER_ADDRESS}:8889/"
+echo "User: admin   Password: $(grep ^ADMIN_PASSWORD= .env | cut -d= -f2-)"
 echo "--------------------------------------------------------"
-
-echo ""
-echo "You can access Velociraptor at: https://${SERVER_IP}:8889/"
-echo ""
-
-echo "Don't forget to install the server certificate on your clients!"
-echo "You can find it in the 'data' directory as 'server.crt'."
+echo "Next: back up data/config + .env (README 3), deploy the client installers (README 5)."
