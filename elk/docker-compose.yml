@@ -384,6 +384,8 @@ services:
       - "5142:5142/tcp" # Syslog stack messages (reliable, for logger --tcp)
       - "5143:5143/udp" # Syslog from APs / switches (Omada or Cisco)
       - "514:5143/udp"  # Syslog from APs / switches without a port setting (Cisco C1200/C1300, CBW150AX) - same input as 5143
+      - "5144:5144/udp" # Syslog from TrueNAS (backup / file server)
+      - "5144:5144/tcp" # Syslog from TrueNAS (reliable transport)
       - "2055:2055/udp" # NetFlow v9 from pfSense softflowd
     environment:
       - xpack.monitoring.enabled=false

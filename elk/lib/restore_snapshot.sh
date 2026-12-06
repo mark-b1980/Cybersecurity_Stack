@@ -16,6 +16,7 @@
 # ---------------------------------------------------------------
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # component folder (this script is in lib/)
+. "$SCRIPT_DIR/../versions.conf"   # BUSYBOX_IMAGE (pinned helper image)
 cd "$SCRIPT_DIR"
 
 REPO="daily"
@@ -39,7 +40,7 @@ read -r -p "Type YES to continue: " answer
 # 1. Stop everything and wipe the Elasticsearch data (owned by uid 1000, done in a container to be safe)
 set -a; . ./version.conf; set +a
 docker compose down
-docker run --rm -v "$(realpath ./data/live/esdata01)":/esdata busybox sh -c 'rm -rf /esdata/* /esdata/.[!.]* ; true'
+docker run --rm -v "$(realpath ./data/live/esdata01)":/esdata "$BUSYBOX_IMAGE" sh -c 'rm -rf /esdata/* /esdata/.[!.]* ; true'
 
 # 2. Start only Elasticsearch - nothing may write data before the restore
 docker compose up -d es01

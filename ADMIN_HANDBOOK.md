@@ -54,6 +54,7 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | 5141/udp | pfSense (firewall, DNS, Suricata, DHCP, VPN) |
 | 5142/udp+tcp | stack messages – scripts report **problems** here; every message = high alert |
 | 5143/udp, 514/udp | access points and switches (Omada, Cisco) |
+| 5144/udp+tcp | TrueNAS backup / file servers (disk / ZFS errors, logins, audit log) |
 | 2055/udp | NetFlow from the pfSense |
 | 8220/tcp | Elastic Agents (Windows, Linux, macOS) via Fleet |
 | 8000/tcp | Velociraptor clients (not a log source – forensic connection) |
@@ -89,6 +90,8 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | Enrollment bundle (served at `/enroll/`) and the enrollment commands | `glpi/data/bundle/`, `glpi/data/enrollment/ENROLL-COMMANDS.txt` (secret) | no |
 
 ## 3. Deploying a new site
+
+The complete order for a new site (firewall, TrueNAS, stack, enrollment, cloud, documentation, handover): [FIRST_INSTALL_CHECKLIST.md](FIRST_INSTALL_CHECKLIST.md). The stack part:
 
 1. Size the host: [ELK README 0.1](elk/README.md#01-host-sizing-single-host).
 2. `sudo ./setup_on_debian_13.sh` – packages, ufw ports, sudo and **all scheduled jobs** (`/etc/cron.d/soc-stack`, section 4).
@@ -157,6 +160,7 @@ Rule "SOC - Stack message received" fires for **every** message on port 5142. Th
 | `hunt-new-devices` | unknown device on the network | identify (MAC manufacturer, host name, switch port), confirm with the site |
 | `hunt-new-admin-conn` | new admin connection between hosts | expected admin work? otherwise isolate and investigate the source |
 | `ssh-mfa` | SSH MFA not active on the stack host | `sudo ./host_hardening/ssh_mfa.sh` |
+| `glpi-netdiscovery` | the nightly network discovery failed or GLPI did not accept results | `glpi/data/netdiscovery/last_*.log`, `docker compose logs netdiscovery` in `glpi/`; run again: `docker compose exec netdiscovery soc-netdiscovery once` ([GLPI README 5.5](glpi/README.md#55-network-discovery-devices-without-an-agent)) |
 | `glpi-backup` | GLPI database dump failed | `glpi/lib/backup_db.sh` and read the error (container `glpi-db` running? disk full?) |
 | `soc-run-scripts` | a daily script failed | run it manually (path is in the message) |
 | `update-stack` | `update_stack.sh` stopped (local change of a tracked file, `git pull` failed) or a component restart failed | read the message; section 11 |
@@ -304,6 +308,7 @@ Details, prerequisites (ports 8220 / 9200, `artifacts.elastic.co`) and mass depl
 | new VLAN / network | allow DNS to its pfSense IP: add it to `DNS_SERVERS`; guest network → `GUEST_NETWORKS`; pfSense remote syslog / NetFlow already cover all interfaces |
 | device bypasses the pfSense DNS | configure the device to use the pfSense; enforce with a pfSense rule per network: block TCP/UDP 53 and 853 to anything but the pfSense |
 | new switch / AP sends logs | syslog to `<stack-IP>:5143` (or 514) – [README 2.5](elk/README.md#25-access-points-and-switches-port-5143--514) |
+| new TrueNAS (backup / file server) sends logs | syslog to `<stack-IP>:5144` with audit logs – [TrueNAS README 16](true_nas/README.md#16-sending-logs-to-the-siem-syslog), [ELK README 2.9](elk/README.md#29-truenas-port-5144) |
 | internal DNS names | [pfsense/custom_dns_records.md](pfsense/custom_dns_records.md) |
 | host floods port 5142 | find it: `sudo tcpdump -ni any port 5142 -c 20` → on that host remove the forward (`grep -rn 5142 /etc/rsyslog*`); temporary: `sudo ufw insert 1 deny from <IP> to any port 5142 proto udp` |
 
@@ -438,6 +443,9 @@ Linux packages are not checked by the hunt (distributions backport fixes, versio
 | SOC - Endpoint not compliant (medium) | daily hunt: a computer got a new failed check – agent not reporting, baseline / enrollment missing or failed, disk not encrypted (check ids in `glpi.compliance.failed`) | fix on the host ([enrollment handbook 7](CLIENT_ENROLLMENT_HANDBOOK.md#7-checking-and-troubleshooting)); not enrolled → enroll it; may not have agents → `COMPLIANCE_EXCLUDED` (6.4) |
 | SOC - Device on the network not in the inventory (medium) | see 8.8 | 8.8 |
 | SOC - Vendor support ended / ends soon (medium / low) | see 8.8 | 8.8 |
+| **SOC Health - TrueNAS drive / ZFS pool error** (high) | disk I/O errors, ZFS checksum / I/O errors or a degraded / faulted vdev on a TrueNAS backup or file server | TrueNAS `Storage` → pool status and `Alerts`; replace the drive (`zpool status`), run a scrub, check that the backups are complete – [ELK README 2.9](elk/README.md#29-truenas-port-5144) |
+| **SOC - TrueNAS snapshot, dataset or protection task deleted** (high) | snapshots, a dataset or a snapshot / replication / cloud sync task were deleted or changed (TrueNAS audit log) | ask the admin who did it (`System` → `Audit`: user, IP); not planned → treat as ransomware on the backup server: disconnect it from the network, check the off-site copy – [emergency plan](compliance_docs/en/emergency_plan.md) |
+| SOC - TrueNAS failed logins (medium) | 5 failed SSH / Web UI / SMB logins on a TrueNAS within 10 minutes | source in the messages: old password on a client (mapped drive) → fix; unknown source → block it on the pfSense, check the TrueNAS users |
 
 ## 9. Troubleshooting
 

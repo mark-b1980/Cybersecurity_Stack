@@ -1,6 +1,7 @@
 #!/bin/bash
 # Determine script path and cd to the script directory
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../versions.conf"   # BUSYBOX_IMAGE (pinned helper image)
 cd "$SCRIPT_DIR"
 
 # All containers except filebeat run as uid 1000 and need to own their data
@@ -31,7 +32,7 @@ migrate() {  # migrate <old> <new>
   [ -e "./data/$1" ] && [ ! -e "./data/$2" ] || return 0
   echo "Migrating ./data/$1 -> ./data/$2"
   mkdir -p "$(dirname "./data/$2")"
-  mv "./data/$1" "./data/$2" 2>/dev/null || docker run --rm -v "$(realpath ./data)":/d busybox \
+  mv "./data/$1" "./data/$2" 2>/dev/null || docker run --rm -v "$(realpath ./data)":/d "$BUSYBOX_IMAGE" \
     sh -c "mkdir -p \"\$(dirname /d/$2)\" && mv /d/$1 /d/$2"
 }
 migrate esdata01             live/esdata01

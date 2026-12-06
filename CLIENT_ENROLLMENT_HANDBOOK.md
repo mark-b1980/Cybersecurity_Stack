@@ -102,11 +102,13 @@ Notes: SYSVOL is readable by all domain users – `enroll.ps1` contains the GLPI
 
 ### 3.2 Sites without Active Directory: one command per PC
 
-For small sites (a few PCs, no domain), on each PC once – **cmd.exe as administrator**, the Windows line from `ENROLL-COMMANDS.txt`:
+For small sites (a few PCs, no domain), on each PC once – **PowerShell as administrator** (Start → right-click `Windows PowerShell` / `Terminal` → `Run as administrator`), the Windows line from `ENROLL-COMMANDS.txt`:
 
+```powershell
+curl.exe -fsSk --pinnedpubkey "sha256//<pin>" -u "inventory:<password>" -o "$env:TEMP\soc-enroll.ps1" https://<stack>:8443/enroll/windows/enroll.ps1; if ($?) { powershell -ExecutionPolicy Bypass -File "$env:TEMP\soc-enroll.ps1" }
 ```
-curl.exe -fsSk --pinnedpubkey "sha256//<pin>" -u "inventory:<password>" -o "%TEMP%\soc-enroll.ps1" https://<stack>:8443/enroll/windows/enroll.ps1 && powershell -ExecutionPolicy Bypass -File "%TEMP%\soc-enroll.ps1"
-```
+
+Works in Windows PowerShell 5.1 and PowerShell 7 (`;` + `if ($?)` instead of `&&`, which 5.1 doesn't know). Options go at the end, e.g. `… -File "$env:TEMP\soc-enroll.ps1" -Skip encryption }` (section 9).
 
 Alternative (e.g. if `curl.exe` refuses the pin, or no network to the stack yet): copy `glpi/data/bundle/windows/enroll.ps1` to the PC (USB stick, admin share) and run `powershell -ExecutionPolicy Bypass -File enroll.ps1` as administrator. Delete the copy afterwards.
 
@@ -138,6 +140,8 @@ curl -fsSk --pinnedpubkey "sha256//<pin>" -u "inventory:<password>" -o /tmp/soc-
 ```
 
 Installs: site CAs (`update-ca-certificates` / `update-ca-trust`), Elastic Agent, Velociraptor (deb / rpm), GLPI Agent, Sysmon for Linux (Microsoft repository, repo config), baseline `soc-baseline-linux.sh` (screen lock, `pam_pwquality` ≥ 12 characters, USB logging via udev, LUKS check). A running `auditd` daemon (default on RHEL / Rocky / Alma) is switched off: the Elastic Agent receives the kernel audit events itself (integration Auditd Manager, rules from the stack) – only one program can. Installs itself to `/usr/local/sbin/soc-enroll` with `soc-enroll.timer` (daily). Log: `/var/log/soc-enroll.log`; syslog tag `soc-enroll`.
+
+**Derivatives** (Parrot, Kali, Mint …): the GLPI Agent is installed from its self-contained AppImage when the distribution package fails (missing dependencies), and Sysmon uses the Microsoft repository of the Debian / Ubuntu base release (detected from the C library version). If the log shows `E: Paket … kann nicht gefunden werden` / `Unable to locate package` for common packages (`libpam-pwquality`, Perl modules), the host's package lists are out of date or its sources are broken: `sudo apt update` (check `/etc/apt/sources.list*`) and run `sudo /usr/local/sbin/soc-enroll` again.
 
 Options: `--skip elastic,sysmon` (components for this host only, stored – section 9). **Disk encryption** can't be added to an installed Linux – the baseline reports hosts without LUKS; encrypt at the next reinstall (installer option "encrypted LVM").
 

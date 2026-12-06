@@ -26,6 +26,7 @@ Work through these steps in order. Everything that can be automated runs in the 
 | 4 | Log in to Kibana | `http://<ELK_IP>:5601`, user `elastic` |
 | 5 | pfSense sends logs, NetFlow | [2.3](#23-pfsense--step-by-step) a–g |
 | 6 | Access points / switches send logs | [2.5](#25-access-points-and-switches-port-5143--514) (Omada or Cisco) |
+| 6b | TrueNAS backup / file server sends logs | [2.9](#29-truenas-port-5144) |
 | 7 | Stack scripts report errors | [2.4](#24-stack-messages-port-5142); all scheduled jobs are installed by `setup_on_debian_13.sh` (`/etc/cron.d/soc-stack`) |
 | 8 | Enroll Windows / Linux / macOS hosts | all agents at once with the enrollment bundle: [CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md) (Elastic Agent alone: [6](#6-endpoint-enrollment-elastic-agent), scripts in `elk/data/enrollment/`) |
 | 9 | Check data arrives | [2.1](#21-overview) "Test whether data arrives", Kibana Discover with the data views |
@@ -110,6 +111,7 @@ Check: Kibana -> `Stack Management` -> `Index Lifecycle Policies` -> `soc-retent
 | `5141/udp` | pfSense remote syslog (firewall, pfBlockerNG, DNS resolver, Suricata, DHCP, VPN, auth, system) | `logs-pfsense.log-default` | Kibana **pfSense integration** (ingest pipeline) |
 | `5142/udp`, `5142/tcp` | **Stack messages** – backup, cron and other scripts report failures | `logs-stack.syslog-default` | Logstash (RFC 5424 / RFC 3164) |
 | `5143/udp`, `514/udp` | **APs and switches** – Omada or Cisco, depending on the client. `514` is the standard syslog port for devices without a port setting (Cisco Catalyst 1200/1300, CBW150AX); both ports go to the same input | `logs-network.syslog-default` | Logstash (syslog; Cisco `%FAC-SEV-MNEMONIC` detected automatically) |
+| `5144/udp`, `5144/tcp` | **TrueNAS** backup / file servers – kernel and ZFS (`zed`) messages, SSH / SMB / Web UI logins, audit log (snapshot / dataset / task changes), see [2.9](#29-truenas-port-5144) | `logs-truenas.syslog-default` | Logstash (RFC 5424 / RFC 3164), `observer.vendor: TrueNAS` |
 | `2055/udp` | NetFlow v9 / IPFIX from pfSense softflowd | `logs-netflow.pfsense-default` (30 days) | Logstash `netflow` codec |
 | `5044/tcp` | Beats (reserved, currently unused) | `logs-beats.generic-default` | – |
 | `8220/tcp` | Fleet Server – Elastic Agents (Windows / Linux / macOS, see [6](#6-endpoint-enrollment-elastic-agent)) | `logs-windows.*`, `logs-system.*` | Fleet integrations |
@@ -130,7 +132,7 @@ The Kibana side (pfSense integration, data views) is set up automatically, see [
 **Test whether data arrives** (on the stack host):
 
 ```sh
-sudo tcpdump -ni any udp port 5141 or udp port 5143 or udp port 514 or port 5142 or udp port 2055 -c 20
+sudo tcpdump -ni any udp port 5141 or udp port 5143 or udp port 514 or port 5142 or port 5144 or udp port 2055 -c 20
 ```
 
 In Kibana `Discover`, select the data view and check the newest documents. For pfSense, documents with an `error.message` field were not parsed by the integration – check the pfSense log format (step 2.3 a) and that the integration is installed (2.2).
@@ -144,7 +146,7 @@ In Kibana `Discover`, select the data view and check the newest documents. For p
 | Integration **pfSense** | only the assets: ingest pipeline that parses the pfSense syslog lines (firewall, Unbound, DHCP, VPN …), index template, dashboards. **No agent** – Logstash delivers the data. Never use `Add pfSense` in the UI (creates an unneeded agent policy). |
 | Integrations **system**, **windows** | used by the endpoint agent policies ([6](#6-endpoint-enrollment-elastic-agent)) |
 | Agent policies | `Windows Endpoints`, `Linux Endpoints`, `macOS Endpoints` ([6](#6-endpoint-enrollment-elastic-agent)) |
-| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `Windows endpoints`, `Linux / macOS endpoints`, `Web server`, `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory`, `Support end (OS, software, hardware)`, `Endpoint compliance` – existing ones are updated when the index pattern changes |
+| Data views | `pfSense`, `NetFlow`, `Stack messages`, `Network devices`, `TrueNAS`, `Windows endpoints`, `Linux / macOS endpoints`, `Web server`, `GLPI inventory`, `Vulnerabilities`, `Devices not in the inventory`, `Support end (OS, software, hardware)`, `Endpoint compliance` – existing ones are updated when the index pattern changes |
 
 Re-applied by every `./restart.sh`. Updating integrations: Kibana -> `Integrations` -> `Installed integrations` -> integration -> `Settings` -> `Upgrade` (Logstash needs no change – the index template points to the current pipeline).
 
@@ -388,7 +390,23 @@ GLPI ([`glpi/`](../glpi/README.md)) collects the hardware and software inventory
 
 ### 2.8 Planned sources
 
-Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, TrueNAS, UrBackup server, Microsoft 365 audit logs.
+Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, TrueNAS alerts via the API (SMART / pool alerts of the TrueNAS middleware are not in its syslog), UrBackup server, Microsoft 365 audit logs.
+
+### 2.9 TrueNAS (port 5144)
+
+Backup and file servers on TrueNAS send their syslog to `5144` (UDP or TCP) → `logs-truenas.syslog-default`, data view `TrueNAS`. Setup on the TrueNAS: [TrueNAS README 16](../true_nas/README.md#16-sending-logs-to-the-siem-syslog). pfSense: allow the TrueNAS to `<ELK_IP>` TCP/UDP 5144.
+
+What arrives and what the rules ([7](#7-detection-rules), `pentest-experts-com-truenas.ndjson`) look for:
+
+| Content | Rule (severity) |
+|---|---|
+| kernel disk I/O errors, ZFS event daemon `zed` (checksum / I/O errors, vdev DEGRADED / FAULTED / REMOVED / UNAVAIL), `smartd` if running | TrueNAS drive / ZFS pool error (high, once per host and 24 h) |
+| audit log (option `Include Audit Logs`): API / UI calls such as snapshot, dataset, snapshot task, replication or cloud sync task deleted | TrueNAS snapshot, dataset or protection task deleted (high) – ransomware usually deletes the snapshots first |
+| SSH, Web UI / API and SMB logins | TrueNAS failed logins – 5 within 10 minutes per host (medium) |
+
+**Not in the syslog:** the alerts of the TrueNAS middleware itself (`SMART error`, `Pool … is DEGRADED`, scrub errors, failed replication) – they go to the TrueNAS alert services. Keep the e-mail alert service of the TrueNAS working ([TrueNAS README 11](../true_nas/README.md#11-hardening)); an API import is planned ([2.8](#28-planned-sources)). The message texts of the rules are taken from the TrueNAS / ZFS / sshd log formats and not yet verified against every TrueNAS version – after connecting a TrueNAS, check in Discover that disk, login and audit messages arrive and match (e.g. a failed SSH login as test).
+
+**Test** from any Linux host: `logger -n <ELK_IP> -P 5144 -d -t zed "class=checksum pool=test TEST"` → Discover, data view `TrueNAS` (raises a test alert "TrueNAS drive / ZFS pool error" – close it).
 
 ## 3. Backup – daily snapshots
 
@@ -529,7 +547,7 @@ Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShel
 
 **Own rules**
 
-Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Six files, 54 rules (client rules: see "Client-specific rules" below):
+Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Seven files, 57 rules (client rules: see "Client-specific rules" below):
 
 **`pentest-experts-com.ndjson` – internal / infrastructure (17):**
 
@@ -571,6 +589,8 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 | `logs-glpi.unknown_device-*` ([7.7](#77-hunt-devices-not-in-the-inventory)) | device on the network not in the inventory (medium) |
 | `logs-glpi.support_end-*` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) | vendor support ended (medium) · vendor support ends within `EOL_WARN_DAYS` (low) |
 | `logs-glpi.compliance-*` ([7.9](#79-hunt-non-compliant-endpoints)) | endpoint not compliant (medium) |
+
+**`pentest-experts-com-truenas.ndjson` – TrueNAS backup / file servers (3)**, from the TrueNAS syslog ([2.9](#29-truenas-port-5144)): drive / ZFS pool error (high) · snapshot, dataset or protection task deleted – audit log (high) · 5 failed logins in 10 minutes (medium).
 
 **`pentest-experts-com-baseline.ndjson` – endpoint baseline (3)**, set up by the enrollment ([CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md)):
 

@@ -10,11 +10,13 @@
 #  5. configuration as code: URL, time zone, admin password, default accounts disabled,
 #     native inventory with basic authentication for the agents
 #  6. writes the agent installers to data/enrollment/ (agent_installers.sh)
+#  network discovery container: settings from .env (NETDISCOVERY_*), image built before the start
 #
 # Run as the user with uid 1000. Data layout and backup: README 1 + 3.
 # ---------------------------------------------------------------
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../versions.conf"   # BUSYBOX_IMAGE (pinned helper image)
 cd "$SCRIPT_DIR"
 
 if [ "$(id -u)" -ne 1000 ]; then
@@ -42,7 +44,7 @@ mkdir -p data/glpi data/certs data/keys data/backup/db data/live/db data/escrow 
 chmod 700 data/certs data/keys data/backup data/escrow
 # GLPI runs as www-data (uid 33) and must own its directory
 if [ "$(stat -c %u data/glpi)" != 33 ]; then
-  docker run --rm -v "$SCRIPT_DIR/data/glpi":/g busybox chown -R 33:33 /g
+  docker run --rm -v "$SCRIPT_DIR/data/glpi":/g "$BUSYBOX_IMAGE" chown -R 33:33 /g
 fi
 
 # --- TLS certificates (own CA) -------------------------------------------------
@@ -84,6 +86,49 @@ chmod 755 data/proxy; chmod 644 data/proxy/escrow.htpasswd
 if [ "$(docker inspect -f '{{.State.Running}}' glpi-db 2>/dev/null)" = true ]; then
   lib/backup_db.sh pre-restart
 fi
+
+# --- network discovery (README 5.5): settings + agent AppImage for the image build ----------------
+#   NETDISCOVERY_RANGES  CIDR or first-last, space-separated; empty = the networks of this host; off = disabled
+#   NETDISCOVERY_SNMP    SNMP credentials (glpi-netdiscovery --credentials), space-separated
+#   NETDISCOVERY_HOUR    daily start hour (local time), NETDISCOVERY_THREADS parallel addresses
+mkdir -p data/netdiscovery
+(umask 077; python3 - "$SERVER_ADDRESS" "$INVENTORY_USER" "$INVENTORY_PASSWORD" > data/netdiscovery/settings.env <<'PY2'
+import ipaddress, os, subprocess, sys, urllib.parse
+addr, user, pw = sys.argv[1:4]
+spec = os.environ.get("NETDISCOVERY_RANGES", "").strip()
+if not spec:   # the host's own networks (not Docker)
+    out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True).stdout
+    spec = " ".join(str(ipaddress.ip_interface(l.split()[3]).network) for l in out.splitlines()
+                    if not l.split()[1].startswith(("docker", "br-", "veth")))
+ranges = []
+for item in ([] if spec == "off" else spec.split()):
+    if "-" in item:
+        a, b = (ipaddress.ip_address(x) for x in item.split("-", 1))
+    else:
+        n = ipaddress.ip_network(item, strict=False)
+        a, b = (n[1], n[-2]) if n.num_addresses > 2 else (n[0], n[-1])
+    if int(b) - int(a) > 4096:
+        print(f"WARNING: NETDISCOVERY_RANGES {item} has {int(b) - int(a) + 1} addresses - the daily run takes hours", file=sys.stderr)
+    ranges.append(f"{a}-{b}")
+q = lambda x: urllib.parse.quote(x, safe="")
+print(f'RANGES="{" ".join(ranges)}"')
+print(f'SNMP_CREDENTIALS="{os.environ.get("NETDISCOVERY_SNMP") or "version:2c,community:public version:1,community:public"}"')
+print(f'HOUR={int(os.environ.get("NETDISCOVERY_HOUR") or 2)}')
+print(f'THREADS={int(os.environ.get("NETDISCOVERY_THREADS") or 20)}')
+print(f'URL="https://{q(user)}:{q(pw)}@{addr}:8443/"')
+PY2
+)
+echo "Network discovery: $(grep ^RANGES= data/netdiscovery/settings.env | cut -d'"' -f2) (daily $(grep ^HOUR= data/netdiscovery/settings.env | cut -d= -f2):00)"
+AI="data/cache/$(basename "$GLPI_AGENT_APPIMAGE_URL")"
+if ! echo "$GLPI_AGENT_APPIMAGE_SHA256  $AI" | sha256sum -c --status - 2>/dev/null; then
+  echo "Downloading $(basename "$AI") ..."
+  curl -fsSL -o "$AI.part" "$GLPI_AGENT_APPIMAGE_URL"
+  echo "$GLPI_AGENT_APPIMAGE_SHA256  $AI.part" | sha256sum -c --status - \
+    || { rm -f "$AI.part"; echo "ERROR: SHA-256 of $(basename "$AI") does not match version.conf"; exit 1; }
+  mv "$AI.part" "$AI"
+fi
+cmp -s "$AI" netdiscovery/glpi-agent.AppImage || cp "$AI" netdiscovery/glpi-agent.AppImage
+docker compose build -q netdiscovery
 
 # --- start ---------------------------------------------------------------------
 docker compose up -d --remove-orphans

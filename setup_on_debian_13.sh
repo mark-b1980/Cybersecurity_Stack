@@ -49,6 +49,8 @@ ufw allow 5142/udp # Syslog input for stack messages (scripts, backup)
 ufw allow 5142/tcp # Syslog input for stack messages (scripts, backup)
 ufw allow 5143/udp # Syslog input for APs / switches (Omada or Cisco)
 ufw allow 514/udp  # Syslog input for APs / switches that can only send to the standard port (-> 5143)
+ufw allow 5144/udp # Syslog input for TrueNAS (backup / file server)
+ufw allow 5144/tcp # Syslog input for TrueNAS (reliable transport)
 ufw allow 2055/udp # NetFlow input for pfSense softflowd
 ufw allow 5044/tcp # Beats input (Logstash)
 ufw allow 8220/tcp # Fleet Server (Elastic Agents)

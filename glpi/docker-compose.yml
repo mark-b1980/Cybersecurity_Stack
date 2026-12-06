@@ -37,8 +37,9 @@ services:
     volumes:
       - ./data/glpi:/var/glpi                    # config (DB access, encryption key), documents, logs -> BACK UP
       - ./apache-proxy.conf:/etc/apache2/conf-enabled/zz-soc-proxy.conf:ro
+      - ./php-soc.ini:/usr/local/etc/php/conf.d/zz-soc.ini:ro   # secure session cookies (HTTPS only)
     healthcheck:
-      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost/"]
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "-H", "X-Forwarded-Proto: https", "http://localhost/"]   # plain HTTP is refused with secure cookies (php-soc.ini)
       interval: 30s
       timeout: 10s
       retries: 5
@@ -59,8 +60,26 @@ services:
       - ./data/escrow:/var/log/soc-escrow        # escrowed BitLocker keys (encrypted) -> BACK UP
       - ./data/bundle:/usr/share/nginx/enroll:ro # enrollment bundle (../enrollment/build_bundle.sh)
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://localhost:8443/"]
+      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://127.0.0.1:8443/"]   # not localhost: resolves to ::1, nginx listens on IPv4
       interval: 30s
       timeout: 10s
       retries: 3
+    restart: unless-stopped
+
+  # Network discovery (README 5.5): daily ping / ARP / SNMP sweep of NETDISCOVERY_RANGES, results to GLPI.
+  # Image built by restart.sh (copies the pinned AppImage into netdiscovery/ first).
+  netdiscovery:
+    build:
+      context: ./netdiscovery
+      args:
+        GLPI_VERSION: ${GLPI_VERSION:?run ./restart.sh (reads version.conf)}
+    image: soc/glpi-netdiscovery:${GLPI_VERSION}-agent${GLPI_AGENT_VERSION:?run ./restart.sh (reads version.conf)}
+    container_name: glpi-netdiscovery
+    network_mode: host                           # ARP table and ICMP of the host's networks
+    environment:
+      TZ: ${TIMEZONE:-Europe/Vienna}
+    volumes:
+      - ./data/netdiscovery/settings.env:/soc/settings.env:ro   # restart.sh (contains the inventory login)
+      - ./data/netdiscovery:/soc/data            # status + logs of the last run
+      - ./data/certs/ca.crt:/soc/ca.crt:ro
     restart: unless-stopped

@@ -9,6 +9,7 @@
 # ---------------------------------------------------------------
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../versions.conf"   # BUSYBOX_IMAGE (pinned helper image)
 cd "$SCRIPT_DIR"
 
 echo "This deletes all Velociraptor keys, collections and hunts. All clients must be reinstalled."
@@ -20,7 +21,7 @@ if [ -f .env ]; then
   docker compose down --remove-orphans || true
 fi
 # data/ may contain root-owned files from the old image -> delete via a container
-[ -d data ] && docker run --rm -v "$SCRIPT_DIR":/v busybox rm -rf /v/data
+[ -d data ] && docker run --rm -v "$SCRIPT_DIR":/v "$BUSYBOX_IMAGE" rm -rf /v/data
 rm -f .env
 
 ./initial_setup.sh "$@"

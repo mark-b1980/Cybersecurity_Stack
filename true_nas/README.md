@@ -24,6 +24,7 @@
   - [13. Exporting the configuration](#13-exporting-the-configuration)
   - [14. Testing the restore](#14-testing-the-restore)
   - [15. HTTPS certificate from the pfSense internal CA](#15-https-certificate-from-the-pfsense-internal-ca)
+  - [16. Sending logs to the SIEM (syslog)](#16-sending-logs-to-the-siem-syslog)
 - [Fileserver pool (optional)](#fileserver-pool-optional)
   - [F1. Creating the pool (once)](#f1-creating-the-pool-once)
   - [F2. Planning the shares](#f2-planning-the-shares)
@@ -441,6 +442,26 @@ Replaces the self-signed `truenas_default` certificate, so the browser no longer
    - Open `https://backup-<client>.int.client.de` - the browser must show the connection as secure (requires the CA on the admin PC, `pfsense/README.md` section 8.6)
  - Renewal: the certificate is valid for 398 days. pfSense mails before it expires (`pfsense/README.md` section 8.7). Then create a new CSR, sign it, import it and select it as `GUI SSL Certificate`, delete the old certificate and CSR afterwards.
 
+### 16. Sending logs to the SIEM (syslog)
+
+The SIEM receives the TrueNAS syslog on port `5144` and alerts on disk / ZFS errors, deleted snapshots or protection tasks (audit log) and failed logins ([ELK README 2.9](../elk/README.md#29-truenas-port-5144)). Do it for every TrueNAS of the site – backup server, file server and the off-site box if it can reach the stack. The e-mail alert service from step 11 stays: SMART and pool alerts of TrueNAS itself are only sent there.
+
+ - pfSense: allow the TrueNAS to the stack host, TCP and UDP `5144` (`Firewall` → `Rules` → interface of the TrueNAS network, alias for the stack host)
+ - Make sure the time is correct (NTP and time zone from step 3) - otherwise the messages get wrong timestamps
+ - Click on `System` → `Advanced Settings`
+ - In the box `Syslog` click on `Configure`
+   - Use FQDN for Logging: On (the SIEM shows `backup-<client>.int.client.de` instead of the short name)
+   - Syslog Level: `Info`
+   - Syslog Server: `<ELK_IP>:5144`
+   - Syslog Transport: `TCP` (UDP also works; TLS is not supported by the stack input)
+   - Include Audit Logs: **On** (needed for the alert on deleted snapshots / tasks)
+   - Save
+ - Test:
+   - Log in once via SSH (or the Web UI) with a wrong password
+   - In Kibana open `Discover` → data view `TrueNAS` → the failed login and the TrueNAS messages of the last minutes are shown, `host.hostname` = the TrueNAS
+   - Nothing arrives: on the stack host run `sudo tcpdump -ni any port 5144 -c 5` - no packets → pfSense rule or IP / port in the TrueNAS setting; packets but no documents → `docker logs logstash`
+ - Menu names can differ slightly between TrueNAS versions - look for "Syslog" in `System` → `Advanced Settings`
+
 ---
 
 ## Fileserver pool (optional)
@@ -643,6 +664,7 @@ Snapshots live on the same disks and in the same building - fire, theft, a faile
    - Allow the TrueNAS Web UI only from the admin PC
  - Click on `System` → `Alert Settings`
    - Make sure e-mail alerts work, a sudden jump in used space can be a sign of encryption
+ - Logs to the SIEM: on the same TrueNAS as the backup pool this is done by Manual step 16; a separate file server TrueNAS → do [step 16](#16-sending-logs-to-the-siem-syslog) there too
 
 ### F10. Restoring
 

@@ -137,7 +137,12 @@ if want glpi; then
     sha="$(sha256sum "$inst" "$s" | sha256sum | cut -d' ' -f1)"
     if [[ "$(done_get glpi)" != "$sha" ]] || ! command -v glpi-agent >/dev/null; then
       log "Installing / updating GLPI Agent ..."
-      (cd "$FILES" && bash install-glpi-agent-linux.sh) >>"$LOG" 2>&1 && done_set glpi "$sha" || fail glpi "installer"
+      if (cd "$FILES" && bash install-glpi-agent-linux.sh) >>"$LOG" 2>&1; then done_set glpi "$sha"
+      # distribution packages not installable (derivative, broken apt / dnf sources): self-contained AppImage
+      elif [[ -n "${GLPI_APPIMAGE:-}" && "$(uname -m)" == x86_64 ]] && log "GLPI Agent package failed - installing the AppImage (no distribution packages needed) ..." \
+           && fetch "$GLPI_APPIMAGE" >/dev/null && (cd "$FILES" && bash install-glpi-agent-linux.sh --appimage) >>"$LOG" 2>&1; then
+        done_set glpi "$sha"
+      else fail glpi "installer - see the log"; fi
     fi
   else fail glpi "download"; fi
 fi

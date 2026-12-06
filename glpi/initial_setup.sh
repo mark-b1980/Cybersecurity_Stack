@@ -25,6 +25,10 @@ if [ -z "$SERVER_ADDRESS" ]; then
   read -r -p "IP or DNS name the agents use to reach this host [${DEFAULT}]: " SERVER_ADDRESS
   SERVER_ADDRESS="${SERVER_ADDRESS:-$DEFAULT}"
 fi
+NETS="$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth)/ {print $4}' | paste -sd' ')"
+echo "Network discovery scans these networks daily (ping, ARP, SNMP) and adds the devices to GLPI."
+echo "This host is in: ${NETS:-?}. Add the other networks / VLANs (CIDR or first-last), 'off' = no discovery."
+read -r -p "Networks to discover [Enter = this host's networks]: " ND_RANGES
 TZ_HOST="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
 [ -n "$TZ_HOST" ] && [ "$TZ_HOST" != UTC ] || TZ_HOST=Europe/Vienna
 
@@ -41,6 +45,12 @@ INVENTORY_USER=inventory
 INVENTORY_PASSWORD=$(pw)
 DB_PASSWORD=$(pw)
 DB_ROOT_PASSWORD=$(pw)
+# Network discovery (README 5.5): CIDR or first-last, space-separated; empty = this host's networks; off = disabled
+NETDISCOVERY_RANGES="${ND_RANGES}"
+# SNMP credentials of the switches / printers / APs (glpi-netdiscovery --credentials, space-separated),
+# e.g. "version:2c,community:<site community>" or "version:3,username:glpi,authprotocol:sha,authpassword:<pw>"
+NETDISCOVERY_SNMP="version:2c,community:public version:1,community:public"
+NETDISCOVERY_HOUR=2
 ENV
 
 ./restart.sh

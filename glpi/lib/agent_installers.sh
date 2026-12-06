@@ -9,6 +9,9 @@
 #                           powershell -ExecutionPolicy Bypass -File install-glpi-agent-windows.ps1
 # data/enrollment/linux/    glpi-agent-<v>-linux-installer.pl + install-glpi-agent-linux.sh
 #                           sudo bash install-glpi-agent-linux.sh   (Debian/Ubuntu/RHEL/SUSE, x86_64/arm64)
+#                           + glpi-agent-<v>-x86_64.AppImage: self-contained fallback when the distribution
+#                           packages can't be installed (derivatives, broken apt sources):
+#                           sudo bash install-glpi-agent-linux.sh --appimage
 # data/enrollment/macos/    GLPI-Agent-<v>_<arch>.pkg + glpi-agent-soc.cfg   (README 5.1)
 # data/enrollment/baseline/ endpoint baseline (../endpoint_security/baseline) for this site:
 #                           soc-baseline-windows.ps1 + soc-baseline.json (key escrow to this
@@ -42,15 +45,16 @@ fetch() {  # fetch <url> <sha256> -> data/cache/<file> (verified, downloaded onc
 }
 MSI="$(fetch "$GLPI_AGENT_MSI_URL" "$GLPI_AGENT_MSI_SHA256")"
 LIN="$(fetch "$GLPI_AGENT_LINUX_URL" "$GLPI_AGENT_LINUX_SHA256")"
+APPIMG="$(fetch "$GLPI_AGENT_APPIMAGE_URL" "$GLPI_AGENT_APPIMAGE_SHA256")"
 MAC_ARM="$(fetch "$GLPI_AGENT_MACOS_ARM64_URL" "$GLPI_AGENT_MACOS_ARM64_SHA256")"
 MAC_X86="$(fetch "$GLPI_AGENT_MACOS_X86_64_URL" "$GLPI_AGENT_MACOS_X86_64_SHA256")"
 # remove downloads of older versions
-find data/cache -type f ! -name "$(basename "$MSI")" ! -name "$(basename "$LIN")" \
+find data/cache -type f ! -name "$(basename "$MSI")" ! -name "$(basename "$LIN")" ! -name "$(basename "$APPIMG")" \
   ! -name "$(basename "$MAC_ARM")" ! -name "$(basename "$MAC_X86")" -delete
 
 rm -rf "$OUT"/windows "$OUT"/linux "$OUT"/macos "$OUT"/baseline
 mkdir -p "$OUT"/windows "$OUT"/linux "$OUT"/macos "$OUT"/baseline
-cp "$MSI" "$OUT/windows/"; cp "$LIN" "$OUT/linux/"; cp "$MAC_ARM" "$MAC_X86" "$OUT/macos/"
+cp "$MSI" "$OUT/windows/"; cp "$LIN" "$APPIMG" "$OUT/linux/"; cp "$MAC_ARM" "$MAC_X86" "$OUT/macos/"
 cp data/certs/ca.crt "$OUT/macos/glpi-ca.crt"
 
 # --- Windows -------------------------------------------------------------------
@@ -84,21 +88,49 @@ cat > "$OUT/linux/install-glpi-agent-linux.sh" <<EOF
 # GLPI Agent ${V} - Linux   server: ${URL}   created: $(date '+%Y-%m-%d %H:%M')
 # Run as root in the folder that also contains $(basename "$LIN"):
 #   sudo bash install-glpi-agent-linux.sh
+# Without usable distribution packages (derivatives, broken apt sources), with $(basename "$APPIMG")
+# in the same folder (self-contained: own Perl and libraries, x86_64):
+#   sudo bash install-glpi-agent-linux.sh --appimage
 # Contains the inventory password - delete this file after the installation.
 set -euo pipefail
 cd "\$(dirname "\$0")"
 [ "\$(id -u)" -eq 0 ] || { echo "Run as root (sudo)."; exit 1; }
-if ! command -v perl >/dev/null; then
-  if command -v apt-get >/dev/null; then apt-get install -y perl; else dnf install -y perl || zypper -n install perl; fi
-fi
+OPTS=(--server='${URL}' --ca-cert-file=/etc/glpi-agent-ca/ca.crt
+      --user='${INVENTORY_USER}' --password='${INVENTORY_PASSWORD}' --no-httpd --service --runnow)
 install -d -m 755 /etc/glpi-agent-ca
 cat > /etc/glpi-agent-ca/ca.crt <<'CA'
 ${CA_PEM}
 CA
-perl ./$(basename "$LIN") --install --silent --no-question \\
-  --server='${URL}' --ca-cert-file=/etc/glpi-agent-ca/ca.crt \\
-  --user='${INVENTORY_USER}' --password='${INVENTORY_PASSWORD}' \\
-  --no-httpd --service --runnow
+
+if [ "\${1:-}" = --appimage ]; then
+  # runs without FUSE: the AppImage extracts itself (service drop-in + wrappers below)
+  export APPIMAGE_EXTRACT_AND_RUN=1
+  chmod +x ./$(basename "$APPIMG")
+  ./$(basename "$APPIMG") --install --silent "\${OPTS[@]}"
+  for w in /usr/local/bin/glpi-agent /usr/local/bin/glpi-inventory /usr/local/bin/glpi-injector /usr/local/bin/glpi-netdiscovery /usr/local/bin/glpi-esx; do
+    [ -f "\$w" ] && ! grep -q APPIMAGE_EXTRACT_AND_RUN "\$w" && sed -i '2i export APPIMAGE_EXTRACT_AND_RUN=1' "\$w"
+  done
+  install -d /etc/systemd/system/glpi-agent.service.d
+  printf '[Service]\\nEnvironment=APPIMAGE_EXTRACT_AND_RUN=1\\n' > /etc/systemd/system/glpi-agent.service.d/soc-appimage.conf
+  systemctl daemon-reload; systemctl restart glpi-agent || true
+  systemctl --no-pager --lines=0 status glpi-agent || true
+  echo "Done (AppImage) - the computer appears in GLPI (Assets -> Computers) within a few minutes."
+  exit 0
+fi
+
+if ! command -v perl >/dev/null; then
+  if command -v apt-get >/dev/null; then apt-get install -y perl; else dnf install -y perl || zypper -n install perl; fi
+fi
+# derivatives (Parrot, Kali, Mint ...): the installer only knows NAME debian / ubuntu / rpm distros
+. /etc/os-release
+FORCE=()
+if ! [[ "\${NAME:-}" =~ [Dd]ebian|[Uu]buntu|[Rr]ed|[Cc]ent|[Ff]edora|[Ss][Uu][Ss][Ee]|[Aa]lma|[Rr]ocky|[Oo]racle ]]; then
+  case " \${ID_LIKE:-} " in
+    *" debian "*|*" ubuntu "*) FORCE=(--force --distro=debian) ;;
+    *" rhel "*|*" fedora "*)   FORCE=(--force --distro=redhat) ;;
+  esac
+fi
+perl ./$(basename "$LIN") --install --silent --no-question "\${FORCE[@]}" "\${OPTS[@]}"
 systemctl --no-pager --lines=0 status glpi-agent || true
 echo "Done - the computer appears in GLPI (Assets -> Computers) within a few minutes."
 EOF

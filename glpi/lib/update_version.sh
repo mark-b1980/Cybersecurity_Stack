@@ -43,6 +43,7 @@ def asset(key, pattern):
 print("GLPI_AGENT_VERSION=" + tag)
 asset("GLPI_AGENT_MSI", r"^GLPI-Agent-[\d.]+-x64\.msi$")
 asset("GLPI_AGENT_LINUX", r"^glpi-agent-[\d.]+-linux-installer\.pl$")
+asset("GLPI_AGENT_APPIMAGE", r"^glpi-agent-[\d.]+-x86_64\.AppImage$")
 asset("GLPI_AGENT_MACOS_ARM64", r"^GLPI-Agent-[\d.]+_arm64\.pkg$")
 asset("GLPI_AGENT_MACOS_X86_64", r"^GLPI-Agent-[\d.]+_x86_64\.pkg$")
 ' > agent.part

@@ -2,6 +2,7 @@
 
 Self-contained security stack for one client site on a single Debian 13 host. **All data stays on site; only alerts and status messages leave it.**
 
+- **New site:** [FIRST_INSTALL_CHECKLIST.md](FIRST_INSTALL_CHECKLIST.md) – every step in order, linked to the guides.
 - **Operating a site:** [ADMIN_HANDBOOK.md](ADMIN_HANDBOOK.md) – deployment, daily tasks, alerts, procedures, updates.
 - **Enrolling hosts:** [CLIENT_ENROLLMENT_HANDBOOK.md](CLIENT_ENROLLMENT_HANDBOOK.md) – Windows (GPO or one command), Linux, macOS.
 

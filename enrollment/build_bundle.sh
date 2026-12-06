@@ -70,6 +70,8 @@ GMSI="$(cd "$G/windows" && ls GLPI-Agent-*-x64.msi | tail -1)"
 put "$G/windows/$GMSI" windows; put "$G/windows/install-glpi-agent-windows.ps1" windows
 GINST="$(cd "$G/linux" && ls glpi-agent-*-linux-installer.pl | tail -1)"
 put "$G/linux/$GINST" linux; put "$G/linux/install-glpi-agent-linux.sh" linux
+GAPPIMG="$(cd "$G/linux" && ls glpi-agent-*-x86_64.AppImage 2>/dev/null | tail -1 || true)"
+[[ -n "$GAPPIMG" ]] && put "$G/linux/$GAPPIMG" linux     # fallback, downloaded by a host only when needed
 GMAC_ARM="$(cd "$G/macos" && ls GLPI-Agent-*_arm64.pkg | tail -1)"; GMAC_X86="$(cd "$G/macos" && ls GLPI-Agent-*_x86_64.pkg | tail -1)"
 put "$G/macos/$GMAC_ARM" macos; put "$G/macos/$GMAC_X86" macos
 put "$G/macos/glpi-agent-soc.cfg" macos; put "$G/macos/glpi-ca.crt" macos
@@ -123,6 +125,7 @@ SITE_CA="$SITE_CA"
 VELOCIRAPTOR_DEB="$VDEB"
 VELOCIRAPTOR_RPM="$VRPM"
 GLPI_INSTALLER="$GINST"
+GLPI_APPIMAGE="$GAPPIMG"
 EOF
 cat > "$NEW/macos/site.env" <<EOF
 COMPONENTS="$COMPONENTS"
@@ -156,9 +159,10 @@ cat > "$CMDS" <<EOF
 SOC enrollment commands for this site (bundle $BUILT) - contain the inventory login, keep them secret.
 Details: CLIENT_ENROLLMENT_HANDBOOK.md. The key pin checks the stack's certificate on the very first download.
 
-Windows (cmd.exe as administrator):
-  curl.exe -fsSk --pinnedpubkey "sha256//${PIN}" -u "${USER_}:${PASS}" -o "%TEMP%\\soc-enroll.ps1" ${BASE}/windows/enroll.ps1 && powershell -ExecutionPolicy Bypass -File "%TEMP%\\soc-enroll.ps1"
+Windows (PowerShell as administrator - Windows PowerShell 5.1 or PowerShell 7):
+  curl.exe -fsSk --pinnedpubkey "sha256//${PIN}" -u "${USER_}:${PASS}" -o "\$env:TEMP\\soc-enroll.ps1" ${BASE}/windows/enroll.ps1; if (\$?) { powershell -ExecutionPolicy Bypass -File "\$env:TEMP\\soc-enroll.ps1" }
   or copy glpi/data/bundle/windows/enroll.ps1 to the PC and run:  powershell -ExecutionPolicy Bypass -File enroll.ps1
+  Options at the end of the command, e.g. -Skip encryption (CLIENT_ENROLLMENT_HANDBOOK.md 9)
 
 Linux (root):
   curl -fsSk --pinnedpubkey "sha256//${PIN}" -u "${USER_}:${PASS}" -o /tmp/soc-enroll.sh ${BASE}/linux/enroll.sh && sudo bash /tmp/soc-enroll.sh

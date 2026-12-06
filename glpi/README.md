@@ -16,6 +16,7 @@ Three containers: `glpi` (official image `glpi/glpi`, Apache + PHP), `glpi-db` (
   - [5.2 Upgrading, removing, moving](#52-upgrading-removing-moving)
   - [5.3 Enrollment bundle (all agents)](#53-enrollment-bundle-all-agents)
   - [5.4 BitLocker key escrow (computers without AD)](#54-bitlocker-key-escrow-computers-without-ad)
+  - [5.5 Network discovery (devices without an agent)](#55-network-discovery-devices-without-an-agent)
 - [6. SIEM export and vulnerability alerts](#6-siem-export-and-vulnerability-alerts)
 - [7. Updates](#7-updates)
 - [8. Scripts](#8-scripts)
@@ -38,6 +39,7 @@ Prerequisites: `setup_on_debian_13.sh` has run (Docker, ufw port 8443), ELK is i
 6. Log in: `https://<server address>:8443/`, user `glpi`. GLPI shows a setup checklist – the security items (default passwords, install folder) are already handled; optionally set the e-mail settings (`Setup` → `Notifications`).
 7. pfSense: allow TCP 8443 from all client networks to the stack host (agents); the web UI is protected by its login.
 8. Install the agent on all hosts (section 5.1). The computers appear under `Assets` → `Computers`.
+8b. Network discovery: networks to scan (asked by `initial_setup.sh`), site SNMP credentials in `.env`, pfSense rules for other VLANs – section 5.5. Devices without an agent appear the next morning.
 9. Next night (03:00) the inventory is in the SIEM (data view `GLPI inventory`) and the vulnerable-software hunt runs; check with `scripts/glpi-siem-export.py --dry-run` the same day.
 
 ## 1. Folder layout – all data in `glpi/data/`
@@ -53,10 +55,11 @@ glpi/data/
 ├── backup/db/         daily database dumps (lib/backup_db.sh, 14 days)                     -> BACK UP
 ├── live/db/           running MariaDB                                                   -> EXCLUDE from file backups
 ├── enrollment/        agent installers (re-created by every restart.sh)
+├── netdiscovery/      network discovery: settings.env (restart.sh, contains the inventory login), last_run + logs
 └── cache/             downloaded agent packages
 ```
 
-`data/glpi` belongs to uid 33 (`www-data` in the container), the rest to uid 1000. Files outside `data/` (in git): `docker-compose.yml`, `nginx.conf` (TLS proxy), `apache-proxy.conf` (tells GLPI it runs behind HTTPS), `version.conf` (pinned versions + SHA-256 of the agent packages), scripts (section 8).
+`data/glpi` belongs to uid 33 (`www-data` in the container), the rest to uid 1000. Files outside `data/` (in git): `docker-compose.yml`, `nginx.conf` (TLS proxy), `apache-proxy.conf` (tells GLPI it runs behind HTTPS), `php-soc.ini` (secure session cookies), `netdiscovery/` (Dockerfile + entry script of the discovery container), `version.conf` (pinned versions + SHA-256 of the agent packages), scripts (section 8).
 
 **Configuration as code** – `restart.sh` applies on every run: GLPI URL (`url_base`), time zone (`TIMEZONE` in `.env`), password of the super-admin `glpi`, default accounts `tech`, `normal`, `post-only` disabled, native inventory enabled with **basic authentication** for the agents (`INVENTORY_USER` / `INVENTORY_PASSWORD`). Everything else (entities, users, rules, dictionaries) is GLPI content in the database and covered by the dumps.
 
@@ -115,6 +118,7 @@ A failed dump is reported to the SIEM (port 5142, `process.name` `glpi-backup` �
 |---|---|---|
 | Windows x64 | `windows/GLPI-Agent-<v>-x64.msi` + `install-glpi-agent-windows.ps1` | copy **both** files into one folder, PowerShell **as administrator**: `powershell -ExecutionPolicy Bypass -File install-glpi-agent-windows.ps1` |
 | Linux (Debian / Ubuntu / RHEL / SUSE, x86_64 / arm64) | `linux/glpi-agent-<v>-linux-installer.pl` + `install-glpi-agent-linux.sh` | both files into one folder: `sudo bash install-glpi-agent-linux.sh` |
+| Linux where the distribution packages can't be installed (derivatives such as Parrot / Kali, broken apt / dnf sources; x86_64) | `linux/glpi-agent-<v>-x86_64.AppImage` + `install-glpi-agent-linux.sh` | self-contained (own Perl and libraries): both files into one folder, `sudo bash install-glpi-agent-linux.sh --appimage`. Runs without FUSE (`APPIMAGE_EXTRACT_AND_RUN=1` in the service and wrappers). The enrollment uses it automatically when the package install fails |
 | macOS | `macos/GLPI-Agent-<v>_arm64.pkg` (Apple Silicon) / `_x86_64.pkg` (Intel), `glpi-agent-soc.cfg`, `glpi-ca.crt` | see below |
 
 Copy them from the stack host, e.g. `scp -r pk@<stack-IP>:Cybersecurity_Stack/glpi/data/enrollment/windows .`. The scripts contain the inventory password – **delete them on the host afterwards**. The agent runs as a service, sends a full inventory at installation and then once a day; the computer appears in GLPI within minutes.
@@ -137,7 +141,7 @@ sudo launchctl kickstart -k system/$(sudo launchctl list | awk '/glpi/ {print $3
 | Task | How |
 |---|---|
 | new agent version | arrives with `update_stack.sh` (section 7); enrolled hosts update themselves, otherwise deploy the new installers (they upgrade in place, configuration is kept) |
-| remove an agent | Windows: Apps → `GLPI Agent` → uninstall; Linux: `sudo perl glpi-agent-<v>-linux-installer.pl --uninstall`; then in GLPI: computer → `Delete permanently` (or keep it as history) |
+| remove an agent | Windows: Apps → `GLPI Agent` → uninstall; Linux: `sudo perl glpi-agent-<v>-linux-installer.pl --uninstall` (AppImage install: `sudo glpi-agent-uninstall`); then in GLPI: computer → `Delete permanently` (or keep it as history) |
 | after `hard_reset.sh` / new CA / new inventory password | run the new installer on every host (it overwrites the configuration) |
 | server address changed | `SERVER_ADDRESS` in `.env` → `./restart.sh` (new server certificate, same CA) → deploy the new installers |
 
@@ -160,6 +164,28 @@ With AD the baseline stores BitLocker recovery keys in AD. Without AD `soc-basel
    ```
 
 A leaked inventory login or GLPI account reveals no key – only `escrow.key` can decrypt them. After `hard_reset.sh` (new key pair) keys escrowed before can only be read with the old `escrow.key` from the backup.
+
+### 5.5 Network discovery (devices without an agent)
+
+Switches, printers, APs, phones, NAS, IoT – everything without a GLPI Agent – is found by the container **`glpi-netdiscovery`** (GLPI Agent tasks *netdiscovery* + *netinventory*, from the pinned AppImage, image built by `restart.sh`). It runs daily at `NETDISCOVERY_HOUR` (default 02:00, before the SIEM export at 03:00) on the host network:
+
+1. every address of `NETDISCOVERY_RANGES`: ping, ARP table (MAC address – only for networks the stack host is in), SNMP with the `NETDISCOVERY_SNMP` credentials;
+2. SNMP devices are inventoried: model, serial, firmware, ports and the MAC addresses seen on switch ports;
+3. the results go to GLPI with the inventory login. GLPI creates **network devices / printers** (SNMP answered) or **Unmanaged** devices (only ping / ARP) – `Assets` → `Network devices`, `Printers`, `Unmanaged devices`.
+
+Settings in `.env` (then `./restart.sh`):
+
+| Value | Default | Meaning |
+|---|---|---|
+| `NETDISCOVERY_RANGES` | empty = the networks of the stack host | CIDR or `first-last`, space-separated, e.g. `"192.168.10.0/24 192.168.20.0/24 10.0.30.1-10.0.30.50"`; `off` = no discovery. Asked by `initial_setup.sh` |
+| `NETDISCOVERY_SNMP` | `"version:2c,community:public version:1,community:public"` | SNMP credentials, space-separated: `version:2c,community:<community>` or SNMPv3 `version:3,username:<user>,authprotocol:sha,authpassword:<pw>,privprotocol:aes,privpassword:<pw>`. Use the site's read-only community / v3 user of the switches and printers |
+| `NETDISCOVERY_HOUR` | `2` | start hour (local time) |
+| `NETDISCOVERY_THREADS` | `20` | addresses scanned in parallel (a /24 takes about 10–15 minutes) |
+
+- **Other networks / VLANs:** allow the stack host on the pfSense to every network in the list: ICMP and UDP 161 (SNMP). MAC addresses are only known for the stack host's own networks; devices in other VLANs get theirs from the switch inventory (SNMP) or stay IP-only.
+- **Run now:** `docker compose exec netdiscovery soc-netdiscovery once`. Result: `data/netdiscovery/last_run` (devices found, SNMP inventories, not accepted), logs `last_discovery.log`, `last_inject.log`. A failed run is reported to port 5142 (`process.name: glpi-netdiscovery`).
+- **Unknown devices stay visible:** Unmanaged devices are *not* exported to the SIEM as known devices – the hunt "device on the network not in the inventory" ([6](#6-siem-export-and-vulnerability-alerts)) keeps alerting until the device is converted (`Unmanaged devices` → device → `Convert` to a network device / printer / computer) or excluded. A device that answers SNMP with the site's community becomes a network device / printer – keep the community secret, never `public` on devices in production (set an own read-only community or SNMPv3 and put it in `NETDISCOVERY_SNMP`).
+- **IDS:** the sweep crosses the pfSense for other VLANs; if Suricata alerts on it (SNMP signatures), suppress the stack host for those signatures in [pfsense/suricata_suppress.conf](../pfsense/suricata_suppress.conf).
 
 ## 6. SIEM export and vulnerability alerts
 

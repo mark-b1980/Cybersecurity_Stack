@@ -14,6 +14,7 @@
 # ---------------------------------------------------------------
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/../versions.conf"   # BUSYBOX_IMAGE (pinned helper image)
 cd "$SCRIPT_DIR"
 
 if [ "$(id -u)" -ne 1000 ]; then
@@ -40,7 +41,7 @@ docker compose down 2>/dev/null || true
 # One-time migration from the old wlambert/velociraptor layout (config + datastore directly in data/)
 if [ -f data/server.config.yaml ] && [ ! -e data/config ]; then
   echo "Migrating old layout: data/server.config.yaml -> data/config/, rest of data/ -> data/live/datastore/"
-  docker run --rm -v "$(realpath ./data)":/d busybox sh -c '
+  docker run --rm -v "$(realpath ./data)":/d "$BUSYBOX_IMAGE" sh -c '
     mkdir -p /d/config /d/live/datastore /d/live/logs &&
     mv /d/server.config.yaml /d/config/ &&
     for f in /d/* /d/.[!.]*; do
