@@ -16,7 +16,11 @@ if ! command -v sysmon >/dev/null; then
 fi
 
 mkdir -p /etc/sysmon
-curl -fsSLo "$CFG" https://raw.githubusercontent.com/mark-b1980/Cybersecurity_Stack/refs/heads/main/endpoint_security/Sysmon/Linux/config.xml
+# config: SYSMON_CONFIG (enrollment bundle) > config.xml next to this script > repository on GitHub
+if [ -n "${SYSMON_CONFIG:-}" ]; then cp "$SYSMON_CONFIG" "$CFG"
+elif [ -f "$(dirname "$0")/config.xml" ]; then cp "$(dirname "$0")/config.xml" "$CFG"
+else curl -fsSLo "$CFG" https://raw.githubusercontent.com/mark-b1980/Cybersecurity_Stack/refs/heads/main/endpoint_security/Sysmon/Linux/config.xml
+fi
 if systemctl is-active -q sysmon; then sysmon -c "$CFG"; else sysmon -accepteula -i "$CFG"; fi
 
 # allow large events in rsyslog

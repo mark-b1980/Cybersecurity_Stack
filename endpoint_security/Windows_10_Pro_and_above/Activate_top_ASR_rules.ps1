@@ -1,4 +1,7 @@
 #Requires -RunAsAdministrator
+# Usage: .\Activate_top_ASR_rules.ps1                 -> asks for the mode
+#        .\Activate_top_ASR_rules.ps1 -Mode Audit     -> unattended (Enforce | Audit | Disable), used by the enrollment
+param([ValidateSet('Enforce', 'Audit', 'Disable')][string]$Mode = '')
 # Microsoft Defender Attack Surface Reduction (ASR) baseline
 # Value: @(Name, AuditOnly) - AuditOnly = known compatibility risk, stays in Audit even in Enforce mode
 $ASRRules = [ordered]@{
@@ -30,7 +33,8 @@ $ASRRules = [ordered]@{
 # ASR only works when Defender is the active antivirus
 if ((Get-MpComputerStatus).AMRunningMode -ne 'Normal') { Write-Warning 'Defender is not the active AV (passive/third-party) - ASR rules will not be enforced.' }
 
-do { $ModeInput = Read-Host 'Mode: 1 = Enforce (BLOCK, risky rules AUDIT), 2 = Audit only, 3 = Disable all' } while ($ModeInput -notin '1', '2', '3')
+if ($Mode) { $ModeInput = @{ Enforce = '1'; Audit = '2'; Disable = '3' }[$Mode] }
+else { do { $ModeInput = Read-Host 'Mode: 1 = Enforce (BLOCK, risky rules AUDIT), 2 = Audit only, 3 = Disable all' } while ($ModeInput -notin '1', '2', '3') }
 
 $Actions = foreach ($Id in $ASRRules.Keys) {
     switch ($ModeInput) {

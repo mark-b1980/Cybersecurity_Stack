@@ -1,5 +1,7 @@
 # Endpoint hardening
 
+**Security baseline** (screen lock, password rules, BitLocker with key backup, USB logging, admin logon auditing, LAPS) – scripts and AD group policies: [baseline/README.md](baseline/README.md). All of it plus the agents is rolled out by the enrollment bundle: [CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md).
+
 ## Contents
 
 - [Linux](#linux)
