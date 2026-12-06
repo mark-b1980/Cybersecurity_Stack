@@ -41,11 +41,11 @@ powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1 -LapsException
 | Parameter | Meaning |
 |---|---|
 | `-CheckOnly` | change nothing, only check and report |
-| `-ConfigFile <path>` | `soc-baseline.json` (written by `glpi/agent_installers.sh`): GLPI key escrow URL, login, CA, public key, `LapsException`. Without it, BitLocker on a PC without AD is not enabled (no place for the recovery key) |
+| `-ConfigFile <path>` | `soc-baseline.json` (written by `glpi/lib/agent_installers.sh`): GLPI key escrow URL, login, CA, public key, `LapsException`. Without it, BitLocker on a PC without AD is not enabled (no place for the recovery key) |
 | `-LapsException <text>` | documented LAPS exception (section 4) |
 | `-NoScheduledTask` | don't register the task |
 
-Installs to `C:\ProgramData\SOC\Baseline\` with the scheduled task **SOC Baseline** (at startup + daily 12:00). Result: `C:\ProgramData\SOC\Baseline\status.json`; Application event log source `SOC-Baseline`, event 1000 (compliant) / 1001 (not compliant, message lists the failed checks). BitLocker recovery: with AD in `Active Directory Users and Computers` → computer → `BitLocker Recovery`; without AD `glpi/bitlocker_keys.py show <computer>` on the stack host ([GLPI README 5.4](../../glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)).
+Installs to `C:\ProgramData\SOC\Baseline\` with the scheduled task **SOC Baseline** (at startup + daily 12:00). Result: `C:\ProgramData\SOC\Baseline\status.json`; Application event log source `SOC-Baseline`, event 1000 (compliant) / 1001 (not compliant, message lists the failed checks). BitLocker recovery: with AD in `Active Directory Users and Computers` → computer → `BitLocker Recovery`; without AD `glpi/lib/bitlocker_keys.py show <computer>` on the stack host ([GLPI README 5.4](../../glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)).
 
 ### 2.2 Linux: soc-baseline-linux.sh
 

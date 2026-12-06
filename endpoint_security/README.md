@@ -72,7 +72,7 @@ Use Applocker to block the execution of potentially malicious applications by wh
 
 ASR is a "Defender for Endpoint" feature, you can still enable it on Windows 10 Pro using PowerShell or Group Policy. 
 
-To do so, run the script `Activate_top_10_ASR_rules.ps1` which activates the most important rules. Select the desired mode (Enforcing or Auditing) when prompted.
+To do so, run the script `Activate_top_ASR_rules.ps1` which activates the most important rules. Select the desired mode (Enforcing or Auditing) when prompted.
 
 Some legitimate Office plug-ins (like certain PDF creators or accounting add-ins) use child processes and might break. If that happens, you'll need to set the rule to Audit to see what's being blocked.
 
