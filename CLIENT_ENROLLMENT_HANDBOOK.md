@@ -126,7 +126,7 @@ In this order, each step only if needed (log: `C:\ProgramData\SOC\Enrollment\enr
 5. Sysmon64 (signature must be Microsoft's) with the repo config; config updates are applied.
 6. Hardening: ASR rules in `ASR_MODE`, `additional_hardening.ps1` (every run).
 7. Baseline `soc-baseline-windows.ps1` (own task `SOC Baseline`, own report).
-8. Scheduled task `SOC Enrollment`; event 2000 (complete) / 2001 (failed component) in the Application log when the state changes.
+8. Scheduled task `SOC Enrollment`; event 2000 (complete) / 2001 (failed component) in the Application log when the state changes, and status event 2002 on every run (read by the endpoint compliance hunt).
 
 ## 4. Linux
 
@@ -165,6 +165,8 @@ IT security policy 4.2 requires separate admin accounts; every computer has a lo
 
 **Every local admin logon raises an alarm** – at every site, with or without AD: rule "SOC - Local administrator logon" (high, Windows event 4672 with a local account). Expected logons (IT staff installing software) are confirmed and closed; unexpected ones are an incident. Technical accounts that log on automatically (e.g. the GVM scan account) go into `LOCAL_ADMIN_EXCLUDED_USERS` in `elk/detection_rules/custom_vars.conf`.
 
+**Approved local admin use on specific computers** (admin workstations, lab / test PCs): put the computer names into `LOCAL_ADMIN_ALLOWED_HOSTS` in the same file, with reason, approver and date as a comment (documented exception, reviewed yearly), then restart ELK. Local admin logons on these computers no longer alert; all other monitoring stays, and every other computer still alerts.
+
 ## 7. Checking and troubleshooting
 
 **Is a host complete?**
@@ -174,7 +176,8 @@ IT security policy 4.2 requires separate admin accounts; every computer has a lo
 | Kibana → `Fleet` → `Agents` | Elastic Agent `Healthy` |
 | Velociraptor GUI → search `all` | client connected |
 | GLPI → `Assets` → `Computers` | inventory of today; `Notes` tab: BitLocker key (sites without AD) |
-| Kibana → Discover, data view `Windows endpoints` | `winlog.provider_name : "SOC-Enrollment"` (2000 / 2001) and `"SOC-Baseline"` (1000 / 1001) |
+| Kibana → Discover, data view `Windows endpoints` | `winlog.provider_name : "SOC-Enrollment"` (2000 / 2001, status 2002) and `"SOC-Baseline"` (1000 / 1001, status 1002) |
+| Kibana → Discover, data view `Endpoint compliance` | all non-compliant computers of the newest run ([ELK README 7.9](elk/README.md#79-hunt-non-compliant-endpoints)) |
 | On the host | Windows: `C:\ProgramData\SOC\Enrollment\enroll.log`, `C:\ProgramData\SOC\Baseline\status.json`; Linux: `/var/log/soc-enroll.log`, `/var/lib/soc-baseline/status.json` |
 
 | Symptom | Cause / fix |

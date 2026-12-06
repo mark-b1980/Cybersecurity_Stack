@@ -52,7 +52,7 @@ def glpi_snapshot():
         if e.code == 404:
             return None, set(), set(), set()
         raise
-    snap = r["aggregations"]["s"].get("value_as_string")
+    snap = r.get("aggregations", {}).get("s", {}).get("value_as_string")   # no GLPI index -> no aggregations
     if not snap:
         return None, set(), set(), set()
     macs, ips, names = set(), set(), set()

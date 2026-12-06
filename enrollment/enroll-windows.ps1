@@ -206,6 +206,9 @@ if ((Get-Done 'last_state') -ne $state -or -not (Test-Path $Reg)) {
     else               { Write-EventLog -LogName Application -Source $Src -EventId 2000 -EntryType Information -Message "SOC enrollment complete (bundle $Built): $($Components -join ', ')" }
     Set-Done 'last_state' $state
 }
+# status of every run (event 2002, information - no alert): read by scripts/hunt-endpoint-compliance.py
+$status = if ($Failed.Count) { "NOT COMPLETE: failed $state" } else { "complete (bundle $Built)" }
+Write-EventLog -LogName Application -Source $Src -EventId 2002 -EntryType Information -Message "SOC enrollment status: $status"
 if ($Failed.Count) { Log "Done with errors: $state"; exit 1 }
 Log 'Done - all components installed and up to date.'
 exit 0

@@ -170,4 +170,6 @@ if [[ "$(cat "$STATE_DIR/last_state" 2>/dev/null)" != "$state" || ! -f "$STATE_D
   logger -t soc-baseline -p auth.warning "$summary"
   echo "$state" > "$STATE_DIR/last_state"
 fi
+# status of every run (no alert, tag soc-baseline-status): read by scripts/hunt-endpoint-compliance.py
+logger -t soc-baseline-status -p auth.info "SOC baseline status: $summary"
 [[ ${#failed[@]} -eq 0 ]]

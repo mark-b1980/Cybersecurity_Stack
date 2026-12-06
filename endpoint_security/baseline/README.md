@@ -24,7 +24,7 @@ Scripts that apply and check the minimum endpoint settings of the IT security po
 | Admin logon auditing | audit policy Logon / Special Logon (4672), user / group management | – |
 | Local admin password | Windows LAPS (AD) or documented exception (section 4) | – |
 
-Both scripts are idempotent, install themselves with a daily re-check and write a status file. They report to the SIEM **only when the state changes** (compliant ↔ not compliant), so drift is noticed without daily noise.
+Both scripts are idempotent, install themselves with a daily re-check and write a status file. They **alert only when the state changes** (compliant ↔ not compliant), so drift is noticed without daily noise; every run also writes a status event (no alert) from which the daily hunt `scripts/hunt-endpoint-compliance.py` builds the list of all non-compliant computers ([ELK README 7.9](../../elk/README.md#79-hunt-non-compliant-endpoints)).
 
 ## 2. Scripts
 
@@ -45,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File soc-baseline-windows.ps1 -LapsException
 | `-LapsException <text>` | documented LAPS exception (section 4) |
 | `-NoScheduledTask` | don't register the task |
 
-Installs to `C:\ProgramData\SOC\Baseline\` with the scheduled task **SOC Baseline** (at startup + daily 12:00). Result: `C:\ProgramData\SOC\Baseline\status.json`; Application event log source `SOC-Baseline`, event 1000 (compliant) / 1001 (not compliant, message lists the failed checks). BitLocker recovery: with AD in `Active Directory Users and Computers` → computer → `BitLocker Recovery`; without AD `glpi/lib/bitlocker_keys.py show <computer>` on the stack host ([GLPI README 5.4](../../glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)).
+Installs to `C:\ProgramData\SOC\Baseline\` with the scheduled task **SOC Baseline** (at startup + daily 12:00). Result: `C:\ProgramData\SOC\Baseline\status.json`; Application event log source `SOC-Baseline`, event 1000 (compliant) / 1001 (not compliant, message lists the failed checks) when the state changes, event 1002 (status, every run). BitLocker recovery: with AD in `Active Directory Users and Computers` → computer → `BitLocker Recovery`; without AD `glpi/lib/bitlocker_keys.py show <computer>` on the stack host ([GLPI README 5.4](../../glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)).
 
 ### 2.2 Linux: soc-baseline-linux.sh
 
@@ -54,7 +54,7 @@ sudo bash soc-baseline-linux.sh            # apply + check
 sudo bash soc-baseline-linux.sh --check    # check only
 ```
 
-Installs to `/usr/local/sbin/soc-baseline` with `soc-baseline.timer` (daily). Result: `/var/lib/soc-baseline/status.json`; syslog tag `soc-baseline` ("COMPLIANT" / "NOT COMPLIANT: …") – collected by the Elastic Agent. USB storage: `/etc/udev/rules.d/90-soc-usb.rules` → syslog tag `soc-usb`.
+Installs to `/usr/local/sbin/soc-baseline` with `soc-baseline.timer` (daily). Result: `/var/lib/soc-baseline/status.json`; syslog tag `soc-baseline` ("COMPLIANT" / "NOT COMPLIANT: …", on change) and `soc-baseline-status` (every run) – collected by the Elastic Agent. USB storage: `/etc/udev/rules.d/90-soc-usb.rules` → syslog tag `soc-usb`.
 
 ### 2.3 macOS
 
@@ -97,8 +97,9 @@ Rules in `elk/detection_rules/custom/pentest-experts-com-baseline.ndjson` ([ELK 
 
 | Rule | Severity | Source |
 |---|---|---|
-| SOC - Local administrator logon | high | event 4672 of a local account (account domain = computer name), except `LOCAL_ADMIN_EXCLUDED_USERS` |
+| SOC - Local administrator logon | high | event 4672 of a local account (account domain = computer name), except `LOCAL_ADMIN_EXCLUDED_USERS` (technical accounts) and `LOCAL_ADMIN_ALLOWED_HOSTS` (approved admin workstations) |
 | SOC - USB storage device connected | low | event 6416 (disk, phone, CD) / Linux `soc-usb` |
 | SOC - Endpoint baseline not met or enrollment incomplete | low | `SOC-Baseline` 1001, `SOC-Enrollment` 2001, Linux `soc-baseline` / `soc-enroll` |
+| SOC - Endpoint not compliant | medium | daily hunt over all inventoried computers: agents, baseline, enrollment, disk encryption ([ELK README 7.9](../../elk/README.md#79-hunt-non-compliant-endpoints)) |
 
 Handling: [ADMIN_HANDBOOK 8.9](../../ADMIN_HANDBOOK.md#89-endpoint-baseline-inventory-and-vpn-alerts).

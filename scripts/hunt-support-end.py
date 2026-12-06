@@ -214,7 +214,7 @@ def snapshot():
         if e.code == 404:
             return None, [], []
         raise
-    snap = r["aggregations"]["s"].get("value_as_string")
+    snap = r.get("aggregations", {}).get("s", {}).get("value_as_string")   # no GLPI index -> no aggregations
     if not snap:
         return None, [], []
     def fetch(index, src):

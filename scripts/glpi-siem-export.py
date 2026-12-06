@@ -9,7 +9,7 @@ Reads the inventory from the GLPI database (container glpi-db) and writes a snap
 All documents of one run share the field glpi.snapshot (run time, UTC) - the newest snapshot
 is the current inventory. The hunts read it (they run after this script, alphabetical order):
 hunt-support-end.py, hunt-unknown-devices.py, hunt-vulnerable-software.py.
-Also stores new escrowed BitLocker keys in GLPI first (glpi/bitlocker_keys.py import).
+Also stores new escrowed BitLocker keys in GLPI first (glpi/lib/bitlocker_keys.py import).
 
 Skipped without error if GLPI is not installed / not running at this site.
 Usage: scripts/glpi-siem-export.py [--dry-run]   (runs daily at 03:00 with all scripts in scripts/)
@@ -135,7 +135,7 @@ def main():
         return 0
 
     if not a.dry_run:      # escrowed BitLocker keys -> GLPI notes (README 5.4 of glpi)
-        subprocess.run([os.path.join(GLPI, "bitlocker_keys.py"), "import"])
+        subprocess.run([os.path.join(GLPI, "lib", "bitlocker_keys.py"), "import"])
     snap = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     url = env(os.path.join(GLPI, ".env"), "SERVER_ADDRESS")
     base = {"@timestamp": snap, "event": {"kind": "state", "module": "glpi"}, "glpi": {"snapshot": snap}}

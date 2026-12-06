@@ -149,5 +149,8 @@ if [[ ! -f "$DIR/last_state" || "$(cat "$DIR/last_state")" != "$state" ]]; then
   else logger -t soc-enroll -p auth.notice "SOC enrollment complete (bundle $BUILT): $COMPONENTS"; fi
   echo "$state" > "$DIR/last_state"
 fi
+# status of every run (no alert, tag soc-enroll-status): read by scripts/hunt-endpoint-compliance.py
+if [[ ${#FAILED[@]} -gt 0 ]]; then logger -t soc-enroll-status -p auth.info "SOC enrollment status: NOT COMPLETE: failed $state"
+else logger -t soc-enroll-status -p auth.info "SOC enrollment status: complete (bundle $BUILT)"; fi
 if [[ ${#FAILED[@]} -gt 0 ]]; then log "Done with errors: $state"; exit 1; fi
 log "Done - all components installed and up to date."

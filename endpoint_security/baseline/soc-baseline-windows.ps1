@@ -315,5 +315,8 @@ if (-not $last -or $last.LastState -ne $state) {
     if (-not (Test-Path $RegKey)) { New-Item -Path $RegKey -Force | Out-Null }
     Set-ItemProperty -Path $RegKey -Name LastState -Value $state
 }
+# status of every run (event 1002, information - no alert): scripts/hunt-endpoint-compliance.py reads the
+# newest one per host, so it sees the current state and hosts that stopped reporting
+Write-EventLog -LogName Application -Source $EventSource -EventId 1002 -EntryType Information -Message "SOC baseline status: $full"
 Write-Host $summary
 if ($failed.Count) { exit 1 } else { exit 0 }

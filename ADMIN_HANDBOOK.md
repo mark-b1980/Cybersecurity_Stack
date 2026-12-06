@@ -107,8 +107,8 @@ One host per site runs the whole stack in Docker. **All data stays on site; only
 | hourly | heartbeat to the SOC – once activated (`scripts/heartbeat.sh`, finishing step) |
 | 00:30 UTC | Elasticsearch snapshot (`daily-snapshots`) |
 | 01:00 | GLPI database dump (`glpi/lib/backup_db.sh`, 14 days) |
-| 03:00 | all scripts in `scripts/`: web log download, `glpi-siem-export.py` (inventory → SIEM, BitLocker keys → GLPI), `hunt-accessed-before-blocked.py`, `hunt-new-admin-conn.py`, `hunt-new-devices.py`, `hunt-support-end.py`, `hunt-unknown-devices.py`, `hunt-vulnerable-software.py`, `check_ssh_mfa.sh` |
-| on the hosts: daily + at startup | `SOC Enrollment` / `soc-enroll.timer` (install / update agents from the bundle), `SOC Baseline` / `soc-baseline.timer` (baseline check) – report only changes |
+| 03:00 | all scripts in `scripts/`: web log download, `glpi-siem-export.py` (inventory → SIEM, BitLocker keys → GLPI), `hunt-accessed-before-blocked.py`, `hunt-new-admin-conn.py`, `hunt-endpoint-compliance.py`, `hunt-new-devices.py`, `hunt-support-end.py`, `hunt-unknown-devices.py`, `hunt-vulnerable-software.py`, `check_ssh_mfa.sh` |
+| on the hosts: daily + at startup | `SOC Enrollment` / `soc-enroll.timer` (install / update agents from the bundle), `SOC Baseline` / `soc-baseline.timer` (baseline check) – alert only on changes, plus a status event per run for the compliance hunt |
 | 07:00 | snapshot check (`elk/lib/snapshot_status.sh`) |
 | 1st of month | detection rules re-applied (prebuilt rule updates, summer / winter time for work hours) |
 
@@ -130,6 +130,7 @@ All jobs are in one cron file, `/etc/cron.d/soc-stack`, written by `setup_on_deb
 | monthly | backup | `elk/lib/snapshot_status.sh`, UrBackup / TrueNAS reports |
 | quarterly | restore test | [ELK README 4](elk/README.md#4-restore) – restore a snapshot to a test system |
 | quarterly | review site values | `custom_vars.conf`, `ADMIN_SOURCES`, excluded destinations, `HOME_COUNTRIES`, `INVENTORY_EXCLUDED`, `LAPS_EXCEPTION` – still valid? |
+| weekly | endpoint compliance | data view `Endpoint compliance`, newest `@timestamp`: every listed computer fixed or excluded (`COMPLIANCE_EXCLUDED`, with reason) |
 | quarterly | inventory reconciliation | data view `Devices not in the inventory` + GLPI: every device known, decommissioned ones removed |
 
 ## 6. Handling alerts
@@ -205,6 +206,8 @@ Choose the narrowest exclusion that fixes the false positive and write a comment
 | CVE checked: not applicable / mitigated / accepted | `VULN_EXCLUDED_CVES` (same file) | vulnerable-software hunt | everything |
 | VPN users who travel / work from another country | `HOME_COUNTRIES` (same file, e.g. `HOME_COUNTRIES=AT IT`) – add the country temporarily, with reason and date | "VPN login from outside the home countries" | everything |
 | technical local account with admin rights that logs on automatically (GVM scan account) | `LOCAL_ADMIN_EXCLUDED_USERS` (same file, lower case) | "Local administrator logon" – never for accounts used by people | everything |
+| admin workstation / lab PC where local admin use is approved | `LOCAL_ADMIN_ALLOWED_HOSTS` (same file, computer names) – documented exception: reason, approver, date as comment, yearly review | "Local administrator logon" on these computers only | everything |
+| computer that cannot have the SOC agents / baseline (kiosk, special device) | `COMPLIANCE_EXCLUDED` (same file, computer names, with reason) | `hunt-endpoint-compliance.py` | everything |
 | device that may be on the network without a GLPI entry | `INVENTORY_EXCLUDED` (same file: MAC, IP or CIDR) | `hunt-unknown-devices.py` | everything |
 | accepted support-end exception / wrong product match | `EOL_EXCLUDED` (word of the name) / `EOL_ALIASES` (same file) | `hunt-support-end.py` | everything |
 | site without AD (no LAPS possible) | `LAPS_EXCEPTION` in `enrollment/site/enroll.conf` ([enrollment handbook 6](CLIENT_ENROLLMENT_HANDBOOK.md#6-local-administrator-passwords-laps-or-documented-exception)) | baseline reports LAPS as compliant | everything |
@@ -423,10 +426,11 @@ Linux packages are not checked by the hunt (distributions backport fixes, versio
 
 | Alert | Meaning | First step |
 |---|---|---|
-| **SOC - Local administrator logon** (high) | a LOCAL account with admin rights logged on (event 4672) – required by the IT security policy at every site | ask the site / IT who it was. Expected (installation by IT) → close with a note; unknown → incident: isolate the PC (Velociraptor), reset the password (with AD: LAPS rotates it after 8 h) |
+| **SOC - Local administrator logon** (high) | a LOCAL account with admin rights logged on (event 4672) – required by the IT security policy at every site (except approved admin workstations, `LOCAL_ADMIN_ALLOWED_HOSTS`) | ask the site / IT who it was. Expected (installation by IT) → close with a note; unknown → incident: isolate the PC (Velociraptor), reset the password (with AD: LAPS rotates it after 8 h) |
 | SOC - USB storage device connected (low) | USB disk / phone / CD on a host (logged, not blocked) | weekly review; many files copied before an employee leaves → follow up with the site |
 | SOC - Endpoint baseline not met or enrollment incomplete (low) | message names the failed check (BitLocker, screen lock, LAPS, audit policy) or the failed component | fix on the host – [enrollment handbook 7](CLIENT_ENROLLMENT_HANDBOOK.md#7-checking-and-troubleshooting); the host reports "compliant" / "complete" on its next run |
 | **SOC - VPN login from outside the home countries** (high) | a VPN login from a country not in `HOME_COUNTRIES` | ask the user (travel?). Not the user → disable the VPN account, reset the password, check what the session accessed (NetFlow). Travel → `HOME_COUNTRIES` temporarily (6.4) |
+| SOC - Endpoint not compliant (medium) | daily hunt: a computer got a new failed check – agent not reporting, baseline / enrollment missing or failed, disk not encrypted (check ids in `glpi.compliance.failed`) | fix on the host ([enrollment handbook 7](CLIENT_ENROLLMENT_HANDBOOK.md#7-checking-and-troubleshooting)); not enrolled → enroll it; may not have agents → `COMPLIANCE_EXCLUDED` (6.4) |
 | SOC - Device on the network not in the inventory (medium) | see 8.8 | 8.8 |
 | SOC - Vendor support ended / ends soon (medium / low) | see 8.8 | 8.8 |
 
