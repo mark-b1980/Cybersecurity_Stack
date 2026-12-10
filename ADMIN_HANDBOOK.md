@@ -169,6 +169,7 @@ Rule "SOC - Stack message received" fires for **every** message on port 5142. Th
 | `gvm-scans` | creating the weekly GVM scans failed, or the feed of a new installation was not loaded after 12 h | `gvm/data/configure_scans.log`, `gvm/lib/configure_scans.sh` and read the error; `docker compose logs gvmd` in `gvm/` |
 | `gvm-export` | a weekly GVM scan has had no finished report for 9 days | GVM web UI `Scans` → `Tasks`; [GVM README 5](gvm/README.md#5-troubleshooting) |
 | `backup-check` | TrueNAS: a client has no file backup within 26 h, the backup folder is missing / empty, a replication / cloud sync task failed, or a pool is not ONLINE / not scrubbed for 35 days / scrub errors (the same text also goes by e-mail) | TrueNAS → UrBackup web UI (client offline? disk full?); failed task: `Data Protection` → task → logs; pool: `Storage` → `ZFS Health` (scrub schedule, `zpool status`) ([TrueNAS README 10.5](true_nas/README.md#105-daily-backup-check-cron-job)) |
+| `soc-security-updates` | `host_hardening/security_updates.sh` failed, or security updates were installed and the host needs a reboot | read `/var/log/soc-security-updates.log`; reboot in a planned window |
 | `glpi-backup` | GLPI database dump failed | `glpi/lib/backup_db.sh` and read the error (container `glpi-db` running? disk full?) |
 | `soc-run-scripts` | a daily script failed | run it manually (path is in the message) |
 | `update-stack` | `update_stack.sh` stopped (local change of a tracked file, `git pull` failed) or a component restart failed | read the message; section 11 |
@@ -502,6 +503,7 @@ Daily hunt `scripts/hunt-expiry.py` ([ELK README 7.11](elk/README.md#711-hunt-ex
 
 - SSH only with key + TOTP ([host_hardening](host_hardening/README.md)); the daily `scripts/check_ssh_mfa.sh` (03:00) alerts if MFA is missing.
 - Local console login (keyboard / hypervisor) is the break-glass access – protect physical / hypervisor access.
+- Security updates of the host OS: `sudo host_hardening/security_updates.sh` – security updates only (Debian / Ubuntu security archive, RHEL `--security` advisories), as a cron job set by the admin ([host_hardening](host_hardening/README.md#security-updates-debian--ubuntu-red-hat-family)); failures / reboot needed → 5142 with `--siem 127.0.0.1`.
 - Secrets: `elk/.env`, `velociraptor/.env`, `velociraptor/data/config/` (CA and server keys), `glpi/.env`, `glpi/data/certs/`, `glpi/data/keys/` (decrypts the escrowed BitLocker keys), the GLPI agent install scripts, `glpi/data/enrollment/ENROLL-COMMANDS.txt`, `enrollment/site/` and all `custom_vars.conf` are git-ignored – never commit them; the repository is public.
 - Velociraptor GUI (8889) only from the admin network – enforce on the pfSense, Docker ports bypass ufw ([README 2](velociraptor/README.md#2-ports-and-network)).
 - Only outbound connections leave the site: alerts / status (SOC), Elastic package registry, threat intel feeds, block lists, NVD API (generic queries only – no inventory data), GitHub / Docker Hub for pinned releases. No inbound ports from the internet.
@@ -579,7 +581,7 @@ Also: the weekly GVM scan covers the stack host (findings in data view `Vulnerab
 
 **5. Roll out** on every site within the deadline: `./update_stack.sh` (restarts only the changed components, rebuilds the enrollment bundle), then the tests above. Endpoint parts: Velociraptor client, GLPI Agent and Sysmon update themselves with the daily enrollment run; **Elastic Agents** are updated in Kibana `Fleet` → `Agents` → select all → `Upgrade agents` (agents can't be newer than the Fleet Server).
 
-**Host OS:** `sudo apt update && sudo apt full-upgrade` (also Docker Engine), reboot after a kernel / libc / systemd update (`sudo needrestart -k` shows it – package `needrestart`) – the containers come back by themselves (`restart: unless-stopped`); then the ELK test above.
+**Host OS:** security updates with `sudo host_hardening/security_updates.sh` (cron, [host_hardening](host_hardening/README.md#security-updates-debian--ubuntu-red-hat-family)); all other updates (point release, Docker Engine) planned: `sudo apt update && sudo apt full-upgrade`, reboot after a kernel / libc / systemd update (`sudo needrestart -k` shows it – package `needrestart`) – the containers come back by themselves (`restart: unless-stopped`); then the ELK test above.
 
 **Rollback** if the new version breaks: `git revert <commit>` in the repository, push, `./update_stack.sh`. That works for Velociraptor and patch updates without data changes. **Not** for data that was migrated: Elasticsearch can't go back to an older version (reinstall the old version and restore the snapshot taken *before* the update – newer logs are lost), GLPI after a schema update (import the dump from before), GVM (`hard_reset.sh`, scans run again). So: snapshot / dump before every update, and lab first.
 

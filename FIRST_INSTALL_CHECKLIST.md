@@ -48,6 +48,7 @@ All steps for a new site, in order. Each one links to the documentation where th
 
 - [ ] Install Debian 13, clone the repository, run `sudo ./setup_on_debian_13.sh` – [ADMIN_HANDBOOK 3](ADMIN_HANDBOOK.md#3-deploying-a-new-site)
 - [ ] SSH with key + TOTP – [host_hardening](host_hardening/README.md)
+- [ ] Security updates as cron job (security only) – [host_hardening](host_hardening/README.md#security-updates-debian--ubuntu-red-hat-family)
 - [ ] Security of the stack host (secrets, admin access) – [ADMIN_HANDBOOK 10](ADMIN_HANDBOOK.md#10-security-of-the-stack-host)
 
 ## 5. SIEM (ELK) and log sources
