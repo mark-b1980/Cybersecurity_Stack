@@ -36,7 +36,17 @@ COMPONENTS="$(conf COMPONENTS "elastic velociraptor glpi sysmon hardening baseli
 ASR_MODE="$(conf ASR_MODE Audit)"
 SYSMON_LINUX="$(conf SYSMON_LINUX yes)"
 LAPS_EXCEPTION="$(conf LAPS_EXCEPTION "")"
+APPLOCKER_MODE="$(conf APPLOCKER_MODE Enforce)"
+BITLOCKER_PIN="$(conf BITLOCKER_PIN laptops)"
+UPDATE_MAX_DAYS="$(conf UPDATE_MAX_DAYS 30)"
+REBOOT_MAX_DAYS="$(conf REBOOT_MAX_DAYS 7)"
 [[ "$ASR_MODE" =~ ^(Audit|Enforce|Disable)$ ]] || { echo "ERROR: ASR_MODE must be Audit, Enforce or Disable"; exit 1; }
+[[ "$APPLOCKER_MODE" =~ ^(Enforce|Audit|Off)$ ]] || { echo "ERROR: APPLOCKER_MODE must be Enforce, Audit or Off"; exit 1; }
+[[ "$BITLOCKER_PIN" =~ ^(laptops|off)$ ]] || { echo "ERROR: BITLOCKER_PIN must be laptops or off"; exit 1; }
+[[ "$UPDATE_MAX_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "ERROR: UPDATE_MAX_DAYS must be a number of days (1-999)"; exit 1; }
+[[ "$REBOOT_MAX_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "ERROR: REBOOT_MAX_DAYS must be a number of days (1-999)"; exit 1; }
+# AppLocker: site paths where everyone may run programs / scripts / installers (one per line)
+APPLOCKER_ALLOW="$SCRIPT_DIR/site/applocker-allow.conf"
 
 OUT="$GLPI/data/bundle"; NEW="$OUT.new"
 rm -rf "$NEW"; mkdir -p "$NEW"/windows "$NEW"/linux "$NEW"/macos
@@ -82,11 +92,42 @@ put "$ES/Windows_10_Pro_and_above/Activate_top_ASR_rules.ps1" windows
 put "$ES/Windows_10_Pro_and_above/additional_hardening.ps1" windows
 put "$ES/baseline/soc-baseline-windows.ps1" windows
 put "$ES/baseline/soc-baseline-linux.sh" linux
-# baseline config with the key escrow of this server + the site's LAPS exception
-python3 - "$G/baseline/soc-baseline.json" "$NEW/windows/soc-baseline.json" "$LAPS_EXCEPTION" <<'PY'
-import json, sys
+put "$ES/baseline/soc-baseline-macos.sh" macos
+# read-only check scripts (admin download for troubleshooting - not run by the enrollment)
+put "$ES/baseline/check_baseline_windows.ps1" windows
+put "$ES/baseline/check_baseline_linux.sh" linux
+put "$ES/baseline/check_baseline_macos.sh" macos
+# baseline config with the key escrow of this server + the site's LAPS exception + AppLocker + BitLocker PIN
+# + Windows update / restart limits
+python3 - "$G/baseline/soc-baseline.json" "$NEW/windows/soc-baseline.json" "$LAPS_EXCEPTION" "$NEW/macos/soc-baseline.json" \
+          "$APPLOCKER_MODE" "$APPLOCKER_ALLOW" "$BITLOCKER_PIN" "$UPDATE_MAX_DAYS" "$REBOOT_MAX_DAYS" <<'PY' || exit 1
+import json, os, re, sys
 c = json.load(open(sys.argv[1])); c["LapsException"] = sys.argv[3]
+c["AppLockerMode"], allow = sys.argv[5], []
+c["BitLockerPin"] = sys.argv[7]
+c["UpdateMaxDays"], c["RebootMaxDays"] = int(sys.argv[8]), int(sys.argv[9])
+if os.path.isfile(sys.argv[6]):
+    for n, line in enumerate(open(sys.argv[6], encoding="utf-8-sig"), 1):
+        p = line.split("#", 1)[0].strip()
+        if not p:
+            continue
+        where = f"{sys.argv[6]} line {n}: {p}"
+        bad_var = [v for v in re.findall(r"%[^%\\]+%", p) if v.upper() not in ("%WINDIR%", "%SYSTEM32%", "%OSDRIVE%", "%PROGRAMFILES%")]
+        if bad_var:     # %USERPROFILE%, %APPDATA% ... are not resolved by AppLocker; %REMOVABLE% / %HOT% = USB
+            sys.exit(f"ERROR {where} - {bad_var[0]} not allowed (AppLocker does not resolve user variables; %REMOVABLE% / %HOT% = USB drives) - use %WINDIR%, %SYSTEM32%, %OSDRIVE%, %PROGRAMFILES% or a full path")
+        if not re.match(r"^(\\\\[^\\]+\\[^\\]+|[A-Za-z]:|%[A-Z0-9]+%)(\\|$)", p):
+            sys.exit(f"ERROR {where} - must start with a drive (D:\\...), a share (\\\\server\\share\\...) or %OSDRIVE% / %PROGRAMFILES% ...")
+        if re.fullmatch(r"([A-Za-z]:|%OSDRIVE%)\\?\*?", p, re.I) or p == "*":
+            sys.exit(f"ERROR {where} - a whole drive would allow everything")
+        if re.search(r"\\(users|temp|tmp|appdata|programdata)(\\|$)", p, re.I):
+            print(f"WARNING {where} - users can usually write there: anything they put there runs", file=sys.stderr)
+        if not p.endswith("*"):
+            print(f"NOTE {where} - no '\\*' at the end: only this one file is allowed", file=sys.stderr)
+        allow.append(p)
+c["AppLockerAllow"] = sorted(set(allow))
 json.dump(c, open(sys.argv[2], "w"), indent=1)
+mac = {k: v for k, v in c.items() if k in ("EscrowUrl", "EscrowUser", "EscrowPassword", "EscrowCaPem", "EscrowPublicKeyPem")}
+json.dump(mac, open(sys.argv[4], "w"), indent=1)          # FileVault key escrow (soc-baseline-macos.sh)
 PY
 
 # --- Sysmon64.exe from Microsoft (cached, refreshed weekly) -------------------------------------------

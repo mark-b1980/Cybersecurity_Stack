@@ -209,7 +209,7 @@ In the client's tenant, as Global Administrator (or Application Administrator + 
 
 1. Entra → `App registrations` → `New registration`: name `SOC SIEM - audit log reader`, **Accounts in this organizational directory only**, no redirect URI → `Register`.
 2. `Overview`: note the **Application (client) ID** and the **Directory (tenant) ID**.
-3. `Certificates & secrets` → `New client secret`: description `SOC SIEM`, expiry **24 months**. Copy the **value** right away – it is shown only once. Enter the expiry date in the SOC calendar ([7.3](#73-client-secret-renewal)).
+3. `Certificates & secrets` → `New client secret`: description `SOC SIEM`, expiry **24 months**. Copy the **value** right away – it is shown only once. Enter the expiry date in `EXPIRY_DATES` of `elk/detection_rules/custom_vars.conf` (e.g. `m365-<client>-secret=2028-12-01`) – the expiry hunt alerts 30 / 14 / 7 days before ([ELK README 7.11](../elk/README.md#711-hunt-expiry-dates-certificates-domains-secrets), renewal: [7.3](#73-client-secret-renewal)).
 4. `API permissions` → `Add a permission` → **Office 365 Management APIs** → **Application permissions** → `ActivityFeed.Read` (and `ActivityFeed.ReadDlp` if the client uses DLP policies). Keep the default Microsoft Graph permission `User.Read`.
 5. `Grant admin consent for [tenant]` → **Yes**. The status column must show green ticks.
 6. Check that the unified audit log is on ([4](#4-exchange-online), step 1). The integration subscribes to the content types by itself on its first run.

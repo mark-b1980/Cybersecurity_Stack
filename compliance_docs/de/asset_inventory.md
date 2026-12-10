@@ -75,7 +75,7 @@ Zu erfassen sind alle externen Dienste, in denen Unternehmensdaten verarbeitet w
 ## 5 Lebenszyklus eines Geräts
 
 1. **Beschaffung:** ausschließlich durch die IT-Verantwortlichen nach Freigabe durch den Vorgesetzten.
-2. **Inbetriebnahme:** Erfassung im Inventar, Einrichtung nach Standard (Updates, Verschlüsselung, Virenschutz, Einbindung in Datensicherung und Überwachung), Änderung voreingestellter Passwörter.
+2. **Inbetriebnahme:** Erfassung im Inventar, Einrichtung nach Standard (Updates, Verschlüsselung – bei Notebooks und Tablets mit Start-PIN –, Virenschutz, Einbindung in Datensicherung und Überwachung, bei Notebooks dauerhaft verbundenes VPN), Änderung voreingestellter Passwörter.
 3. **Übergabe:** Dokumentation von Empfänger und Datum. Der Empfänger bestätigt den Erhalt.
 4. **Betrieb:** regelmäßige Updates gemäß [Schwachstellen- und Patchmanagement](patch_management.md).
 5. **Rückgabe:** bei Austritt oder Gerätewechsel; Prüfung auf Vollständigkeit und Zustand.

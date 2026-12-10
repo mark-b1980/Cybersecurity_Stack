@@ -198,6 +198,7 @@ services:
       retries: 120
 
   es01:
+    restart: unless-stopped   # come back after a crash / host reboot
     depends_on:
       setup:
         condition: service_healthy
@@ -244,6 +245,7 @@ services:
       retries: 120
 
   kibana:
+    restart: unless-stopped   # come back after a crash / host reboot
     depends_on:
       es01:
         condition: service_healthy
@@ -277,6 +279,7 @@ services:
       retries: 120
 
   fleet-server:
+    restart: unless-stopped   # come back after a crash / host reboot
     depends_on:
       kibana:
         condition: service_healthy
@@ -315,6 +318,7 @@ services:
       start_period: 30s
 
   metricbeat01:
+    restart: unless-stopped   # come back after a crash / host reboot
     depends_on:
       es01:
         condition: service_healthy
@@ -340,6 +344,7 @@ services:
       - LOGSTASH_HOSTS=https://logstash01:9600
 
   filebeat01:
+    restart: unless-stopped   # come back after a crash / host reboot
     depends_on:
       es01:
         condition: service_healthy
@@ -363,6 +368,7 @@ services:
       - LOGSTASH_HOSTS=https://logstash01:9600
 
   logstash01:
+    restart: unless-stopped   # come back after a crash / host reboot
     depends_on:
       es01:
         condition: service_healthy

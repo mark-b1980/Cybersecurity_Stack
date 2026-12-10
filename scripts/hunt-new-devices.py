@@ -11,7 +11,7 @@ Reports (message to the stack syslog port 5142 -> high alert "SOC - Stack messag
   - known MAC on a new interface / network (e.g. a client in the server VLAN)
   - new active internal IP that never got a DHCP lease (manually configured device)
 
-Guest networks (GUEST_NETWORKS in elk/detection_rules/custom_vars.conf, asked by elk/initial_setup.sh) are ignored.
+Guest networks (GUEST_NETWORKS in elk/detection_rules/custom_vars.conf, asked by elk/initial_setup.sh) and EXCLUDED_NETWORKS are ignored.
 First run: learns all devices of the last 7 days (baseline), no alerts.
 State: elk/data/hunts/new-devices/state.json - delete it to re-learn.
 Usage: scripts/hunt-new-devices.py [--dry-run]     (runs daily at 03:00 with all scripts in scripts/)
@@ -148,11 +148,11 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print findings, do not alert or save state")
     a = ap.parse_args()
     guests = []
-    for n in hunt_conf("GUEST_NETWORKS"):
+    for n in hunt_conf("GUEST_NETWORKS") + hunt_conf("EXCLUDED_NETWORKS"):
         try:
             guests.append(ipaddress.ip_network(n, strict=False))
         except ValueError:
-            print(f"WARNING: invalid GUEST_NETWORKS entry {n} - ignored")
+            print(f"WARNING: invalid GUEST_NETWORKS / EXCLUDED_NETWORKS entry {n} - ignored")
     os.makedirs(STATE_DIR, exist_ok=True)
     first = not os.path.exists(STATE)
     st = {"macs": {}, "ips": {}, "last_run": None} if first else json.load(open(STATE))

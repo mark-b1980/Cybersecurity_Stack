@@ -6,13 +6,16 @@
 # https://<stack>:8443/enroll/macos/enroll.sh (GLPI proxy, inventory login).
 #
 # Installs what is missing and updates what changed: site CA certificates -> Elastic Agent (Fleet)
-# -> GLPI Agent (+ server config). A daily launchd job (com.soc.enroll) downloads the newest version
-# of this script from the stack and runs it again. Not available for macOS yet: Velociraptor client,
-# Sysmon, baseline script (screen lock / FileVault: set them by hand or MDM - handbook 5).
+# -> GLPI Agent (+ server config) -> baseline (soc-baseline-macos.sh: FileVault with key escrow to
+# GLPI, screen lock, passwords, firewall, updates, USB logging). A daily launchd job (com.soc.enroll)
+# downloads the newest version of this script from the stack and runs it again. Not available for
+# macOS: Velociraptor client, Sysmon.
 #
-# Run once:   sudo bash enroll.sh  [--skip elastic,glpi]
+# Run once:   sudo bash enroll.sh  [--skip elastic,glpi,baseline,encryption]
 #   --skip is stored in /var/db/soc-enroll/skip and used by every later run; --skip none removes it.
-# Log: /var/log/soc-enroll.log
+#   "encryption" = baseline without switching on / checking FileVault (temporary - still reported).
+# Log: /var/log/soc-enroll.log; status lines (syslog format, tags soc-enroll / soc-enroll-status) in
+# /var/log/soc-status.log, read by the Elastic Agent -> compliance hunt / "SOC - Endpoint baseline not met"
 # ---------------------------------------------------------------
 set -uo pipefail
 BASE_URL='__BASE_URL__'
@@ -49,7 +52,7 @@ if [[ -n "$SKIP_ARG" ]]; then                     # components skipped on this h
   if [[ " $list " == *" none "* ]]; then rm -f "$DIR/skip"
   else
     for c in $list; do
-      [[ " $COMPONENTS " == *" $c "* ]] || { log "ERROR: --skip: unknown component '$c' (valid: $COMPONENTS none)"; exit 2; }
+      [[ " $COMPONENTS encryption " == *" $c "* ]] || { log "ERROR: --skip: unknown component '$c' (valid: $COMPONENTS encryption none)"; exit 2; }
     done
     echo "$list" > "$DIR/skip"
   fi
@@ -105,6 +108,14 @@ if want glpi; then
   else fail glpi "download"; fi
 fi
 
+# --- baseline (exit 1 = not compliant: reported by the baseline itself) ---------------------------
+if want baseline; then
+  bskip=none; [[ "$SKIP" == *" encryption "* ]] && bskip=encryption
+  if b="$(fetch soc-baseline-macos.sh)" && c="$(fetch soc-baseline.json)"; then
+    bash "$b" --config "$c" --skip "$bskip" >>"$LOG" 2>&1; true
+  else fail baseline "download"; fi
+fi
+
 PL=/Library/LaunchDaemons/com.soc.enroll.plist
 if [[ ! -f $PL ]]; then
   cat > $PL <<'EOF'
@@ -119,6 +130,18 @@ if [[ ! -f $PL ]]; then
 EOF
   launchctl bootstrap system $PL 2>/dev/null || launchctl load $PL 2>/dev/null || true
 fi
+
+# --- status to the SIEM (syslog format in /var/log/soc-status.log, read by the Elastic Agent) -----
+status_line() { printf '%s %s %s[%d]: %s\n' "$(LC_ALL=C date '+%b %e %H:%M:%S')" "$(hostname -s)" "$1" "$$" "$2" >> /var/log/soc-status.log; }
+skipped=""; [[ -n "${SKIP// }" ]] && skipped=" - skipped on this host: $(echo $SKIP | tr ' ' ',')"
+state=""; [[ ${#FAILED[@]} -gt 0 ]] && state="$(printf '%s\n' "${FAILED[@]}" | sort -u | paste -sd, -)"   # bash 3.2: no empty "${a[*]}" with set -u
+if [[ "$(cat "$DIR/last_state" 2>/dev/null)" != "$state" || ! -f "$DIR/last_state" ]]; then
+  if [[ ${#FAILED[@]} -gt 0 ]]; then status_line soc-enroll "SOC enrollment NOT COMPLETE: failed $state - see $LOG"
+  else status_line soc-enroll "SOC enrollment complete (bundle $BUILT): $COMPONENTS"; fi
+  echo "$state" > "$DIR/last_state"
+fi
+if [[ ${#FAILED[@]} -gt 0 ]]; then status_line soc-enroll-status "SOC enrollment status: NOT COMPLETE: failed $state$skipped"
+else status_line soc-enroll-status "SOC enrollment status: complete (bundle $BUILT)$skipped"; fi
 
 if [[ ${#FAILED[@]} -gt 0 ]]; then log "Done with errors: ${FAILED[*]}"; exit 1; fi
 log "Done - all components installed and up to date."

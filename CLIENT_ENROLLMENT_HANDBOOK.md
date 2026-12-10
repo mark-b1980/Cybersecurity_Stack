@@ -30,11 +30,15 @@ How a Windows, Linux or macOS host of a client site gets fully enrolled into the
 | GLPI Agent | ✓ | ✓ | ✓ | inventory, vulnerable software, support end ([GLPI README](glpi/README.md)) |
 | Sysmon (+ repo config) | ✓ | ✓ (Sysmon for Linux) | – | detailed process / network events for the detection rules |
 | Hardening | ✓ ASR rules + `additional_hardening.ps1` | – | – | [endpoint_security](endpoint_security/README.md) |
-| Baseline | ✓ `soc-baseline-windows.ps1` | ✓ `soc-baseline-linux.sh` | – (by hand / MDM, section 5) | screen lock 15 min, password rules, disk encryption (+ BitLocker key backup), USB storage logging, admin logon auditing, LAPS check ([baseline README](endpoint_security/baseline/README.md)) |
+| Baseline | ✓ `soc-baseline-windows.ps1` | ✓ `soc-baseline-linux.sh` | ✓ `soc-baseline-macos.sh` | screen lock 15 min, password rules, disk encryption (+ BitLocker / FileVault key backup), USB storage logging, admin logon auditing, LAPS check, **AppLocker** (Windows, enforced by default); macOS also firewall and automatic updates ([baseline README](endpoint_security/baseline/README.md)) |
 
 After the first run the host checks the stack **daily and at every start** (Windows task `SOC Enrollment`, Linux timer `soc-enroll.timer`, macOS launchd `com.soc.enroll`): it downloads the newest script, installs what is missing (e.g. an uninstalled agent) and updates what changed (new Velociraptor / GLPI Agent version, new Sysmon config, new hardening). The Elastic Agent is updated from Kibana Fleet (`Fleet` → `Agents` → `Upgrade`).
 
-Not automated (manual, per site): AppLocker rules ([endpoint_security](endpoint_security/README.md#applocker) – needs a test phase), fapolicyd on Linux, Windows Update / WSUS settings.
+**BitLocker start-up PIN** (Windows laptops / tablets, `BITLOCKER_PIN=laptops` by default): when you run the enrollment command in an admin console on a laptop, the baseline asks for a PIN (6–20 digits, twice) – agree it with the user beforehand, or let the user type it. Enter skips it; the host then reports "BitLocker PIN" as not met until a PIN is set. Desktops are not asked ([baseline README](endpoint_security/baseline/README.md)).
+
+**AppLocker** (Windows, part of the baseline) is **enforced from the first run**: normal users run only Windows, Program Files, signed programs / scripts / installers, NETLOGON / SYSVOL and the site paths. Before enrolling a site, ask the client where their own scripts and tools live (file share, `D:\Tools` …) and put those paths into `enrollment/site/applocker-allow.conf`; unsure → `APPLOCKER_MODE=Audit` for a week first ([baseline README 2.4](endpoint_security/baseline/README.md#24-windows-applocker)).
+
+Not automated (manual, per site): fapolicyd on Linux, Windows Update / WSUS settings.
 
 ## 2. Preparing the stack (once per site)
 
@@ -149,9 +153,9 @@ Many Linux servers at once: run the command over SSH, e.g. `for h in srv1 srv2; 
 
 ## 5. macOS
 
-As an admin user in Terminal, the macOS line from `ENROLL-COMMANDS.txt` (same as Linux with `/enroll/macos/`). Installs the site CAs (System keychain), the Elastic Agent and the GLPI Agent with the server config, plus the daily launchd job `com.soc.enroll`. **Not tested on hardware yet.**
+As an admin user in Terminal, the macOS line from `ENROLL-COMMANDS.txt` (same as Linux with `/enroll/macos/`). Installs the site CAs (System keychain), the Elastic Agent and the GLPI Agent with the server config, the baseline `soc-baseline-macos.sh` ([baseline README 2.3](endpoint_security/baseline/README.md#23-macos-soc-baseline-macossh)) and the daily launchd job `com.soc.enroll`. **Not tested on Mac hardware yet** (the scripts were tested with stand-ins for the macOS tools, the key escrow against the stack).
 
-Not available for macOS yet – set by hand or with an MDM: FileVault on (`System Settings` → `Privacy & Security` → `FileVault`, store the recovery key in the password manager), screen lock after ≤ 15 minutes with password, standard user accounts for daily work. Velociraptor and Sysmon have no macOS installer in the stack.
+What the user notices: **FileVault** is switched on at the next logout / login – macOS asks for the user's password once, then encrypts in the background; the recovery key goes encrypted to GLPI ([GLPI README 5.4](glpi/README.md#54-bitlocker-key-escrow-computers-without-ad)), the user doesn't need to note it. **Password after screen lock** ("immediately") can't be set by a script – if the baseline reports it, set it once in `System Settings` → `Lock Screen`, or with an MDM profile. After the first run, grant the Elastic Agent **Full Disk Access** ([ELK README 6](elk/README.md#6-endpoint-enrollment-elastic-agent)). Still by hand: standard user accounts for daily work. Velociraptor and Sysmon have no macOS installer in the stack.
 
 ## 6. Local administrator passwords: LAPS or documented exception
 
@@ -191,16 +195,24 @@ IT security policy 4.2 requires separate admin accounts; every computer has a lo
 | `401` / "stack not reachable" | wrong login (new inventory password → new commands), port 8443 blocked by the pfSense, wrong stack address |
 | `curl.exe` on Windows refuses `--pinnedpubkey` | use the file method (section 3.2) |
 | Elastic Agent fails | needs `artifacts.elastic.co` and ports 8220 / 9200; details in `enroll.log`, [ELK README 6](elk/README.md#6-endpoint-enrollment-elastic-agent) |
+| Sysmon exit 1242 / 13 (older enrollment) | Windows 11 with Sysmon built in. The enrollment now uses the **Windows feature first**: running → SOC config only (`sysmon.exe -c`); available → enabled + installed with the SOC config (`sysmon.exe -i`, after a restart if Windows asks for one – the startup task finishes it); not available or failed → Sysmon64 from Sysinternals. A host that already runs Sysmon64 keeps it. Sysmon's own error text is in `enroll.log` |
 | Sysmon "not signed by Microsoft" | the downloaded Sysmon is damaged – `rm -r glpi/data/cache/sysmon` on the stack, `enrollment/build_bundle.sh` |
+| `FAILED baseline - soc-baseline-windows.ps1 exit 2 - line …` / check: "Baseline crashed" | the baseline stopped with an error before it finished (later checks, the `SOC Baseline` task and the status events are missing). The message names the line; the same text is in `C:\ProgramData\SOC\Baseline\last-error.txt`. Reproduce in an admin console: `powershell -ExecutionPolicy Bypass -File C:\ProgramData\SOC\Enrollment\files\soc-baseline-windows.ps1 -ConfigFile C:\ProgramData\SOC\Enrollment\files\soc-baseline.json` |
+| Fleet: agent **degraded**, `winlog-default FAILED Permanent: Failed to open Microsoft-Windows-Sysmon/Operational` | (a) the agent started before Sysmon created its event log and doesn't retry, or (b) Sysmon runs but its event log is broken (`wevtutil gl Microsoft-Windows-Sysmon/Operational` fails the same way – seen with the built-in Sysmon on Windows 11 build 26300; `sysmon -m` refuses while running). The enrollment checks the log on every run, reinstalls Sysmon with the SOC config if needed (`sysmon -u force`, `sysmon -accepteula -i <config>`) and restarts the agent. By hand: these two commands as admin, then `Restart-Service 'Elastic Agent'` |
+| BitLocker PIN FAIL (laptop / tablet) | no start-up PIN yet – as admin: `C:\ProgramData\SOC\Baseline\soc-baseline-windows.ps1 -SetBitLockerPin` (or run the enrollment command again in an admin console – it asks). Wrongly detected as laptop: `check_baseline_windows.ps1` shows why; site-wide off: `BITLOCKER_PIN=off` |
+| Windows updates FAIL | newest installed update older than 30 days – open `Settings` → `Windows Update` (errors, paused, metered connection), service `wuauserv` not disabled, free disk space, WSUS / GPO reachable; after updating, the next baseline run (daily 12:00 or at start) reports OK |
+| Pending restart FAIL | a restart needed by updates is pending for more than 7 days – restart the PC (agree with the user); still pending after the restart: `Settings` → `Windows Update` shows what failed |
 | BitLocker not enabled | TPM missing / disabled in the UEFI, Windows Home, or no key backup possible (AD unreachable at startup / GLPI not configured) – see `status.json` |
 | alert "Endpoint baseline not met or enrollment incomplete" | message names the failed check / component; fix on the host, the next run reports "complete" |
 
-Run by hand on the host: Windows `powershell -ExecutionPolicy Bypass -File C:\ProgramData\SOC\Enrollment\enroll.ps1`, Linux / macOS `sudo /usr/local/sbin/soc-enroll`. Baseline check only: `soc-baseline-windows.ps1 -CheckOnly`, `soc-baseline-linux.sh --check`.
+**Full check of one host (read-only):** `check_baseline_windows.ps1` / `check_baseline_linux.sh` / `check_baseline_macos.sh` from the bundle – baseline settings, enrollment state, agents (including the Fleet Server certificate against the agent's CA) and the ports to the stack in one list ([baseline README 2.5](endpoint_security/baseline/README.md#25-read-only-check-scripts-check_baseline_)).
+
+Run by hand on the host: Windows `powershell -ExecutionPolicy Bypass -File C:\ProgramData\SOC\Enrollment\enroll.ps1`, Linux / macOS `sudo /usr/local/sbin/soc-enroll`. Baseline check only: `soc-baseline-windows.ps1 -CheckOnly`, `soc-baseline-linux.sh --check`, `sudo /usr/local/sbin/soc-baseline --check` (Linux / macOS after the first run). macOS status lines: `/var/log/soc-status.log`.
 
 ## 8. Updates, re-enrollment and removing a host
 
 - **Stack updates** (`update_stack.sh`) rebuild the bundle; hosts update themselves within a day.
-- **After a stack reinstall** (`hard_reset.sh` of ELK, Velociraptor or GLPI: new CA, tokens, login): the scheduled job on the hosts can no longer reach the new stack (new pin / CA / password). Run the new enrollment command on every host once (with AD: new `enroll.ps1` into the GPO, section 3.1). Agents that are bound to the old CA must be removed first: Elastic Agent (`elastic-agent.exe uninstall`), Velociraptor ([README](velociraptor/README.md)).
+- **After a stack reinstall** (`hard_reset.sh` of ELK, Velociraptor or GLPI: new CA, tokens, login): the scheduled job on the hosts can no longer reach the new stack (new pin / CA / password). Run the new enrollment command on every host once (with AD: new `enroll.ps1` into the GPO, section 3.1). Agents that are bound to the old CA must be removed first: Elastic Agent (`elastic-agent.exe uninstall --force --skip-fleet-audit` – without `--skip-fleet-audit` it retries for minutes to report the uninstall to the new Fleet Server, which it does not trust: `x509: certificate signed by unknown authority`), Velociraptor ([README](velociraptor/README.md)).
 - **Removing a host** (sold, scrapped): Windows: delete the tasks `SOC Enrollment` and `SOC Baseline`, uninstall Elastic Agent, Velociraptor, GLPI Agent, `Sysmon64 -u`; Linux: `systemctl disable --now soc-enroll.timer soc-baseline.timer`, remove the packages; then remove it in Fleet, Velociraptor and GLPI (or mark it "decommissioned" in GLPI). Disposal: IT security policy 18.
 
 ## 9. Skipping components or disk encryption on one host
@@ -212,7 +224,7 @@ For test PCs, a host waiting for a hardware change (no TPM yet) or a pilot: leav
 | Windows | `-Skip <list>` | `powershell -ExecutionPolicy Bypass -File "%TEMP%\soc-enroll.ps1" -Skip encryption` |
 | Linux / macOS | `--skip <list>` | `sudo bash /tmp/soc-enroll.sh --skip encryption,sysmon` |
 
-- Names: `elastic`, `velociraptor`, `glpi`, `sysmon`, `hardening` (Windows), `baseline`, and `encryption` = the baseline runs, but without disk encryption (Windows: BitLocker is not switched on and not checked; Linux: no LUKS check). An unknown name stops the script.
+- Names: `elastic`, `velociraptor`, `glpi`, `sysmon`, `hardening` (Windows), `baseline`, and `encryption` = the baseline runs, but without disk encryption (Windows: BitLocker is not switched on and not checked; Linux: no LUKS check), `applocker` (Windows) = the baseline runs, but the SOC AppLocker policy is **removed** from this host and not checked – e.g. while a blocked program is sorted out (better: add its folder to `applocker-allow.conf`). An unknown name stops the script.
 - The list is **stored on the host** (Windows registry `HKLM\SOFTWARE\SOC\Enrollment` value `skip`, Linux `/var/lib/soc-enroll/skip`, macOS `/var/db/soc-enroll/skip`) and used by every later run, also the daily job. A new `-Skip` / `--skip` replaces it; **`-Skip none` / `--skip none` removes it** – the next run installs everything (and switches BitLocker on).
 - Nothing is removed: skipping a component that is already installed only stops updating it. Uninstall it by hand if needed (section 8).
 - It stays visible: the log, the enrollment status (`… - skipped on this host: encryption`) and the baseline status (`[skipped: encryption] COMPLIANT`). Treat it as temporary: the weekly review lists these hosts (Discover `message:"skipped"`, [ADMIN_HANDBOOK 5](ADMIN_HANDBOOK.md#5-weekly-and-monthly-tasks)).

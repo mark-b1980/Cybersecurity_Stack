@@ -151,7 +151,7 @@ Instead of installing the GLPI Agent alone, enroll hosts with the **SOC enrollme
 
 ### 5.4 BitLocker key escrow (computers without AD)
 
-With AD the baseline stores BitLocker recovery keys in AD. Without AD `soc-baseline-windows.ps1` sends them here **before** encryption starts:
+With AD the baseline stores BitLocker recovery keys in AD. Without AD `soc-baseline-windows.ps1` sends them here **before** encryption starts. **macOS:** `soc-baseline-macos.sh` sends the FileVault recovery key the same way (type `filevault`, volume `/`) right after FileVault was switched on at the user's login – the key file on the Mac is deleted once the stack accepted it:
 
 1. The computer encrypts the 48-digit recovery password with the stack's public key (`data/keys/escrow.pub.pem`, RSA-OAEP – in `soc-baseline.json` from `lib/agent_installers.sh`) and posts it with the inventory login to `https://<server address>:8443/soc-escrow` (the computer trusts only this server's CA).
 2. nginx writes the request to `data/escrow/escrow.log` – the key stays encrypted.
@@ -159,7 +159,7 @@ With AD the baseline stores BitLocker recovery keys in AD. Without AD `soc-basel
 4. Recovery – on the stack host only (`data/keys/escrow.key`):
    ```bash
    cd ~/Cybersecurity_Stack/glpi
-   lib/bitlocker_keys.py show <computer name>     # decrypts and prints the recovery key(s)
+   lib/bitlocker_keys.py show <computer name>     # decrypts and prints the recovery key(s) - BitLocker or FileVault
    lib/bitlocker_keys.py list                     # which computers have keys (nothing decrypted)
    ```
 
@@ -177,7 +177,7 @@ Settings in `.env` (then `./restart.sh`):
 
 | Value | Default | Meaning |
 |---|---|---|
-| `NETDISCOVERY_RANGES` | empty = **all site networks**: the /24 of every pfSense IP in `DNS_SERVERS` (ELK `custom_vars.conf` – one per network / VLAN) + the stack host's networks, without `GUEST_NETWORKS` | CIDR or `first-last`, space-separated, e.g. `"192.168.10.0/24 192.168.20.0/23 10.0.30.1-10.0.30.50"` – needed when a network is not a /24; `off` = no discovery. Asked by `initial_setup.sh`; the networks used are printed by `restart.sh` |
+| `NETDISCOVERY_RANGES` | empty = **all site networks**: the /24 of every pfSense IP in `DNS_SERVERS` (ELK `custom_vars.conf` – one per network / VLAN) + the stack host's networks, without `GUEST_NETWORKS` and `EXCLUDED_NETWORKS` | CIDR or `first-last`, space-separated, e.g. `"192.168.10.0/24 192.168.20.0/23 10.0.30.1-10.0.30.50"` – needed when a network is not a /24; `off` = no discovery. Asked by `initial_setup.sh`; the networks used are printed by `restart.sh` |
 | `NETDISCOVERY_SNMP` | `"version:2c,community:public version:1,community:public"` | SNMP credentials, space-separated: `version:2c,community:<community>` or SNMPv3 `version:3,username:<user>,authprotocol:sha,authpassword:<pw>,privprotocol:aes,privpassword:<pw>`. Use the site's read-only community / v3 user of the switches and printers |
 | `NETDISCOVERY_HOUR` | `2` | start hour (local time) |
 | `NETDISCOVERY_THREADS` | `20` | addresses scanned in parallel (a /24 takes about 1 minute; the SNMP timeout is 1 s per credential) |

@@ -133,6 +133,8 @@ For all computers (notebooks and desktop PCs) and mobile devices, employees must
 
 All computers (notebooks and desktop PCs) and all mobile devices (e.g. smartphones, tablets) must be fully encrypted. Encryption is set up by the IT staff in charge and must not be disabled.
 
+Notebooks and tablets are additionally protected by a **start-up PIN** (pre-boot authentication, at least 6 digits) that must be entered before the operating system starts. Without this PIN the disk of a stolen device unlocks itself up to the login screen. The start-up PIN is set during setup, must be kept secret, must not be written down on the device or in its bag, and must differ from the login PIN or password. Desktop PCs in locked offices do not need a start-up PIN. The recovery keys are kept by the IT staff in charge (see [Emergency Plan](emergency_plan.md)); they are only handed out after a call-back.
+
 All computers – notebooks as well as desktop PCs – must lock automatically after no more than 15 minutes of inactivity and may only be unlocked by entering the password. Smartphones and tablets must be protected by a lock code (PIN or password) and must also lock automatically. Tools that prevent automatic locking are expressly prohibited. These include in particular so-called mouse jigglers as well as programs or settings with the same effect.
 
 Theft, loss or damage of a device must be reported to the IT staff in charge by phone without delay.
@@ -355,6 +357,8 @@ Working from home and on the move is only permitted with company devices. Privat
 The company network may only be accessed from outside via a VPN (Virtual Private Network) or an equivalent technology approved by the IT staff in charge (e.g. zero-trust access). A VPN establishes an encrypted connection between the device and the company network. As a result, transmitted data can neither be read nor modified – not even on insecure networks such as home Wi-Fi, hotel Wi-Fi or public hotspots. At the same time, it ensures that only authorised users and devices can access internal systems without these having to be openly reachable from the internet.
 
 Remote access is set up by the IT staff in charge after approval by the line manager and must not be bypassed or disabled.
+
+**Always-on VPN on notebooks:** on company notebooks the VPN is set up to connect automatically when the device starts and to stay connected at all times – in the office, when working from home and on the move. Only this way do the device's security messages (monitoring, malware protection, inventory) reach the company's security monitoring at any time; a notebook without VPN is invisible to the monitoring outside the office, precisely when it is most exposed. Employees must not disconnect or switch off the connection. If the VPN cannot connect (e.g. on hotel Wi-Fi with a login page), the notebook may only be used without VPN for as long as needed to log in to the Wi-Fi; if the VPN stays disconnected for longer, the IT staff in charge must be informed. Notebooks that send no messages for a longer period are checked by the IT staff in charge.
 
 ## 16 Protective Measures
 

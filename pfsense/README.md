@@ -52,6 +52,8 @@ The file `aliases_config_pfSense.xml` contains some useful Aliases for easier ru
 
 Import it by using  `Diagnostics` -> `Backup & Restore` and then select `Aliases` in `Restore Backup` and upload the file.
 
+Then add the site-specific host alias **`HOST_SOC`** (type Host(s)): the IP of the SOC stack host (ELK / Fleet, Velociraptor, GLPI). Together with `PORTS_SOC_AGENT` (from the file: `8220` Fleet Server, `9200` Elasticsearch – the agents' output –, `8000` Velociraptor frontend, `8443` GLPI inventory + enrollment) it lets endpoints reach the SOC agents' servers – and nothing else on that host (rule "SOC agents" in section 5).
+
 ---
 
 ## 2. Suricata
@@ -344,7 +346,7 @@ If `Services` -> `DNS Resolver` -> `Network Interfaces` is not set to `All`, add
 | `HOSTS_HOMEOFFICE` | Host(s) | internal servers / workstations home office users may reach | file server, terminal server, own office PC |
 | `PORTS_HOMEOFFICE` | Port(s) | the ports of these services | `445` (SMB), `3389` (RDP) |
 
-Keep these lists minimal. Do **not** add the MGMT network, domain controllers' admin ports or the ELK / Velociraptor servers.
+Keep these lists minimal. Do **not** add the MGMT network, domain controllers' admin ports or the ELK / Velociraptor servers – the SOC agents get their own rule (`HOST_SOC` / `PORTS_SOC_AGENT`, rule 4a).
 
 **Generate the client keys** (the private key never leaves the client):
 
@@ -391,6 +393,19 @@ Copy `wireguard_client_template.conf`, fill in the values (the template shows bo
 
 **Home office devices must be company managed** (Sysmon, EDR / Velociraptor agent, disk encryption). WireGuard has no user login or MFA – whoever has the device (and its key) has the access.
 
+**Always-on for company notebooks (required, IT security policy 15):** the Elastic Agent, Velociraptor and the GLPI Agent only reach the SOC through the tunnel. A notebook outside the office without the tunnel sends nothing – the SOC is blind exactly when the device is most exposed. So the home office tunnel of every company notebook is connected permanently, starting at boot, not only when the user needs a file share:
+
+| OS | Always-on setup |
+|---|---|
+| Windows | install the tunnel as a service (admin PowerShell): `& "C:\Program Files\WireGuard\wireguard.exe" /installtunnelservice "C:\Program Files\WireGuard\Data\Configurations\<site>.conf.dpapi"` (or the plain `.conf`, then delete the file). The service `WireGuardTunnel$<site>` starts at boot, before login; standard users cannot stop it. |
+| macOS | WireGuard app → tunnel → `Edit` → `On-Demand`: `Ethernet` + `Wi-Fi` (`Any SSID`). |
+| Linux | `systemctl enable --now wg-quick@<site>` |
+
+ - `AllowedIPs` must contain `HOST_SOC` (as `/32`). List single hosts (`/32`) rather than whole subnets – the tunnel also stays up in the office, and a subnet route there would shadow the local LAN.
+ - **In the office** the tunnel connects to the site's own WAN address from the LAN: add the hairpin rule "WireGuard from inside" on the internal interfaces (section 5). Agent traffic then runs through the tunnel in the office too – no difference for the SOC.
+ - Full tunnel with kill-switch blocks hotel / train captive portals until the tunnel is up. If users travel a lot, use split tunnel for always-on (the agents only need `HOST_SOC`).
+ - Check: `Status` -> `WireGuard` – every company notebook that is switched on has a `Latest Handshake` younger than ~2 minutes; in Fleet the notebooks are online also when they are out of the office.
+
 **Firewall rules:** see section 5 (WAN rule, `WG_ADMIN` and `WG_HOME` interface rules). Put the rules on the `WG_ADMIN` / `WG_HOME` tabs, **not** on the `WireGuard` group tab.
 
 **Check:** `Status` -> `WireGuard` shows a recent `Latest Handshake` per connected peer.
@@ -409,13 +424,17 @@ Copy `wireguard_client_template.conf`, fill in the values (the template shows bo
 |---|---|---|---|---|---|---|---|
 | 1 | Pass | TCP/UDP | `<IF>` subnets | This Firewall (self) | `PORTS_FW_SVC` | – | DNS + NTP to firewall |
 | 2 | Pass | ICMP (echo request) | `<IF>` subnets | This Firewall (self) | – | – | Ping firewall (troubleshooting) |
-| 3 | Block | any | `<IF>` subnets | This Firewall (self) | any | ✓ | No GUI/SSH from user VLANs (all FW IPs incl. WAN IP) |
-| 4 | Block | any | `<IF>` subnets | `NET_RFC1918` | any | ✓ | No inter-VLAN / private networks |
-| 5 | Pass | TCP | `<IF>` subnets | any | `PORTS_INET_TCP` | – | Internet TCP (HTTP/S, SMTPS, Submission, IMAPS) |
-| 6 | Pass | UDP | `<IF>` subnets | any | `PORTS_INET_UDP` | – | Internet QUIC |
-| 7 | Block | any | any | any | any | ✓ | Explicit default deny (logged) |
+| 3 | Pass | UDP | `<IF>` subnets | WAN address | `PORTS_VPN` | – | WireGuard from inside (always-on notebooks in the office) |
+| 4 | Block | any | `<IF>` subnets | This Firewall (self) | any | ✓ | No GUI/SSH from user VLANs (all FW IPs incl. WAN IP) |
+| 5 | Pass | TCP | `<IF>` subnets | `HOST_SOC` | `PORTS_SOC_AGENT` | – | SOC agents (Fleet, Elasticsearch, Velociraptor, GLPI) |
+| 6 | Block | any | `<IF>` subnets | `NET_RFC1918` | any | ✓ | No inter-VLAN / private networks |
+| 7 | Pass | TCP | `<IF>` subnets | any | `PORTS_INET_TCP` | – | Internet TCP (HTTP/S, SMTPS, Submission, IMAPS) |
+| 8 | Pass | UDP | `<IF>` subnets | any | `PORTS_INET_UDP` | – | Internet QUIC |
+| 9 | Block | any | any | any | any | ✓ | Explicit default deny (logged) |
 
-`PORTS_INET_TCP` deliberately contains **no** SSH (22, common tunnel / exfiltration path) and **no** plaintext IMAP (143). If a host really needs outbound SSH (e.g. git over SSH), add a specific pass rule above rule 5 with a host alias as source and a fixed destination.
+`PORTS_INET_TCP` deliberately contains **no** SSH (22, common tunnel / exfiltration path) and **no** plaintext IMAP (143). If a host really needs outbound SSH (e.g. git over SSH), add a specific pass rule above rule 7 with a host alias as source and a fixed destination.
+
+Rule 5 is left out on networks without managed endpoints (guest Wi-Fi, IoT, cameras). Rule 3 is only needed where company notebooks connect.
 
 ### MGMT VLAN and `WG_ADMIN` interface (admin access only)
 
@@ -443,6 +462,7 @@ Notes for `WG_ADMIN`:
 | 2 | Pass | ICMP (echo request) | `WG_HOME` subnets | This Firewall (self) | – | – | Ping firewall (troubleshooting) |
 | 3 | Block | any | `WG_HOME` subnets | This Firewall (self) | any | ✓ | No GUI/SSH from home office |
 | 4 | Pass | TCP/UDP | `WG_HOME` subnets | `HOSTS_HOMEOFFICE` | `PORTS_HOMEOFFICE` | ✓ | Company services |
+| 4a | Pass | TCP | `WG_HOME` subnets | `HOST_SOC` | `PORTS_SOC_AGENT` | – | SOC agents – always-on notebooks keep reporting outside the office |
 | 5 | Block | any | `WG_HOME` subnets | `NET_RFC1918` | any | ✓ | Nothing else internal (MGMT, other VLANs) |
 | 6 | Pass | TCP | `WG_HOME` subnets | any | `PORTS_INET_TCP` | – | Internet TCP (full tunnel only) |
 | 7 | Pass | UDP | `WG_HOME` subnets | any | `PORTS_INET_UDP` | – | Internet QUIC (full tunnel only) |

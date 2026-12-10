@@ -2,7 +2,7 @@
 
 GVM scans every network of the site weekly for vulnerabilities (open services, missing patches, weak configuration). It runs as Docker containers on the stack host; the web UI is `https://<stack-IP>:9392` (user `admin`, password in `gvm/.env`).
 
-Status: the installation and the weekly scans are automated. Scan results are not yet sent to the SIEM or to GLPI – planned.
+Status: installation, weekly scans and the export of the results to the SIEM (alerts) and to GLPI (OS / services of devices) are automated. Authenticated scans are set up by hand ([2.4](#24-changing-or-adding-scans)).
 
 ## Contents
 
@@ -13,6 +13,7 @@ Status: the installation and the weekly scans are automated. Scan results are no
   - [2.2 Settings](#22-settings)
   - [2.3 Firewall rules for the scans](#23-firewall-rules-for-the-scans)
   - [2.4 Changing or adding scans](#24-changing-or-adding-scans)
+  - [2.5 Results in the SIEM and in GLPI](#25-results-in-the-siem-and-in-glpi)
 - [3. Backup](#3-backup)
 - [4. Updating the images](#4-updating-the-images)
 - [5. Troubleshooting](#5-troubleshooting)
@@ -35,6 +36,7 @@ Status: the installation and the weekly scans are automated. Scan results are no
 | `.env` | admin password, data folder, scan settings (generated, git-ignored) |
 | `data/` | all persistent data (bind mounts): `psql_data_vol` (database: tasks, reports – back up), the feed folders (`vt_data_vol`, `scap_data_vol`, `cert_data_vol`, `notus_data_vol`, … – downloaded again, no backup needed) |
 | `lib/configure_scans.sh` + `configure_scans.gmp.py` | creates the weekly scans (run by `restart.sh` and hourly by cron) |
+| `lib/export_results.sh` + `export_results.gmp.py` | reads finished reports as JSON – used by `scripts/gvm-export.py` ([2.5](#25-results-in-the-siem-and-in-glpi)) |
 | `lib/update_version.sh` | SOC maintainer tool: pins newer images |
 
 The three operator scripts work as in every component: `initial_setup.sh` (first install), `restart.sh` (restart and re-apply the admin password and the scans – after any change to `.env`), `hard_reset.sh` (deletes everything, asks for `DELETE`).
@@ -51,7 +53,7 @@ For every network, `lib/configure_scans.sh` creates (via the GMP API, as user `a
 | schedule | `SOC - weekly <network>` | weekly, first network `GVM_SCAN_DAY` at `GVM_SCAN_HOUR`, each further network `GVM_SCAN_SPACING` hours later (default Saturday 20:00, 23:00, Sunday 02:00, …) |
 | task | `SOC - weekly scan <network>` | scan config `Full and fast`, OpenVAS scanner |
 
-The networks are by default **all site networks**: the /24 of every IP in `DNS_SERVERS` (the pfSense IP of each network / VLAN) plus the stack host's own networks, without `GUEST_NETWORKS` – the same list as the GLPI network discovery (`elk/lib/site_networks.py`). A network that is not a /24 must be set in `GVM_SCAN_RANGES`.
+The networks are by default **all site networks**: the /24 of every IP in `DNS_SERVERS` (the pfSense IP of each network / VLAN) plus the stack host's own networks, without `GUEST_NETWORKS` and `EXCLUDED_NETWORKS` – the same list as the GLPI network discovery (`elk/lib/site_networks.py`). A network that is not a /24 must be set in `GVM_SCAN_RANGES`.
 
 When the feed is not loaded yet (new installation), `restart.sh` runs the script with `--background`: a detached job checks every 5 minutes for up to 12 hours, creates the scans as soon as possible and reports a failure or timeout to port 5142 (`gvm-scans`), log `data/configure_scans.log`. Only one run at a time (lock file `data/.configure_scans.lock`); the hourly cron job is the safety net.
 
@@ -84,6 +86,29 @@ Networks other than the stack host's own pass the pfSense. Allow on each of thes
 - Authenticated scans find far more (missing patches inside the OS). The scan account needs local admin rights on Windows → exclude it from the local-admin alert (`LOCAL_ADMIN_EXCLUDED_USERS`, [ADMIN_HANDBOOK 6.4](../ADMIN_HANDBOOK.md#64-excluding-ips-hosts-and-other-false-positives)).
 - Every change made in the web UI is not reproducible on a new site – document it in the client documentation.
 
+### 2.5 Results in the SIEM and in GLPI
+
+`scripts/gvm-export.py` runs daily at 03:00 with the other stack scripts and exports every newly **finished** report once ([ELK README 7.10](../elk/README.md#710-gvm-scan-results-vulnerability-scans)):
+
+- **SIEM:** each finding (QoD ≥ 70, overrides applied) → `logs-gvm.vulnerability-default`, data view `Vulnerabilities`. Alerts for new critical / KEV findings (high) and new high findings (medium).
+- **GLPI:** devices without the GLPI Agent (unmanaged devices from the network discovery, network devices, printers) get the scan's view of them in their comment, e.g.
+
+  ```
+  [GVM 2026-12-12, SOC - weekly scan 192.168.2.0/24]
+  OS: Home Assistant OS (cpe:/o:...)
+  Host name: homeassistant.local
+  Open ports: 22/tcp, 8123/tcp
+  Findings: 1 high, 2 medium (SIEM data view Vulnerabilities)
+  [/GVM]
+  ```
+
+  The block is replaced on every export; text written outside it stays. Hosts GLPI does not know yet are added as unmanaged devices (needs the `glpi-netdiscovery` container). Computers with the agent are not changed.
+- **Stale scans:** a `SOC - weekly scan` task without a finished report for 9 days (`GVM_SCAN_STALE_DAYS`) raises a `gvm-export` stack message.
+
+**False positive:** web UI → `Scans` → `Results` → the result → `Add override` → `New severity: False Positive`, with the reason in the comment. GVM keeps it for all later scans (back it up – it is in the database); the SIEM shows it as `gvm.vulnerability.false_positive: true` without an alert. To re-export a report after adding overrides: `scripts/gvm-export.py --report <id>`.
+
+By hand: `gvm/lib/export_results.sh reports` (newest finished report per task), `… results <report id>` (JSON).
+
 ## 3. Backup
 
 Back up `gvm/.env` and `gvm/data/psql_data_vol` (tasks, schedules, reports) – for a consistent copy stop GVM first or accept that a running scan's report may be lost. The feed folders are not needed: they are downloaded again on the next start. Without a backup, `./initial_setup.sh` on a fresh host recreates the scans; only old reports are lost.
@@ -104,3 +129,5 @@ Greenbone publishes the containers only as `stable` / `latest`. `lib/update_vers
 | browser: `SSL_ERROR_RX_RECORD_TOO_LONG` / "secure connection failed" without "accept the risk" | nginx serves plain HTTP on 9392: `grep listen data/nginx_config_vol/default.conf` must show `listen 9392 ssl` – set by `NGINX_HTTPS_PORT: 9392` of `gvm-config` in `docker-compose.yml`; then `./restart.sh` |
 | browser warns about the certificate | expected: self-signed certificate of GVM (`CN=localhost`, issuer "ACME Test CA", 825 days) – accept it once per browser |
 | `gvm-scans` stack message | `lib/configure_scans.sh` and read the error |
+| `gvm-export` stack message "no finished scan for 9 days" | web UI `Scans` → `Tasks`: task stuck "Queued" / "Interrupted"? `docker compose logs ospd-openvas gvmd`; a scan that takes longer than a week blocks the queue – lower the scope or raise `GVM_MAX_SCANS` |
+| no GVM data in the SIEM | `scripts/gvm-export.py --dry-run`; only finished reports are exported, the morning after the scan |

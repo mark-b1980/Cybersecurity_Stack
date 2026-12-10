@@ -73,7 +73,7 @@ All external services in which company data is processed or that are necessary f
 ## 5 Device Lifecycle
 
 1. **Procurement:** exclusively by the IT staff in charge after approval by the line manager.
-2. **Commissioning:** recorded in the inventory, set up according to the standard (updates, encryption, antivirus, inclusion in backup and monitoring), default passwords changed.
+2. **Commissioning:** recorded in the inventory, set up according to the standard (updates, encryption – with a start-up PIN on notebooks and tablets –, antivirus, inclusion in backup and monitoring, always-on VPN on notebooks), default passwords changed.
 3. **Handover:** recipient and date are documented. The recipient confirms receipt.
 4. **Operation:** regular updates in accordance with [Vulnerability and Patch Management](patch_management.md).
 5. **Return:** when leaving or replacing a device; checked for completeness and condition.

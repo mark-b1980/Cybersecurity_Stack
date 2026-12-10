@@ -7,16 +7,17 @@ computers switched off for longer are counted as "offline", not as non-compliant
 
   elastic-agent   no logs in the SIEM for COMPLIANCE_STALE_DAYS (agent missing / broken)
   glpi-agent      logs arrive, but no GLPI inventory for COMPLIANCE_STALE_DAYS
-  baseline        Windows / Linux: newest baseline status NOT COMPLIANT (one check id per failed item,
+  baseline        Windows / Linux / macOS: newest baseline status NOT COMPLIANT (one check id per failed item,
                   e.g. baseline:BitLocker) or no baseline status at all (baseline not installed)
-  enrollment      Windows / Linux: newest enrollment status NOT COMPLETE (per component) or no status
+  enrollment      Windows / Linux / macOS: newest enrollment status NOT COMPLETE (per component) or no status
                   (host not enrolled with the SOC enrollment bundle)
   encryption      GLPI: system disk not / only partially encrypted (all OS incl. macOS FileVault), or the
                   newest baseline status says "[skipped: encryption]" (enrollment -Skip encryption).
                   Only an approved exception in COMPLIANCE_ENCRYPTION_EXCLUDED (ELK side) silences it.
 
 Status sources: Windows Application log SOC-Baseline 1000/1001/1002 and SOC-Enrollment 2000/2001/2002,
-Linux syslog tags soc-baseline(-status) / soc-enroll(-status) - written by every run of the scripts.
+Linux syslog / macOS /var/log/soc-status.log tags soc-baseline(-status) / soc-enroll(-status) - written by
+every run of the scripts.
 
 Writes one document per NON-compliant computer and run to logs-glpi.compliance-default (data view
 "Endpoint compliance" = the current list). glpi.compliance.new = true when a computer gets a failed check
@@ -148,17 +149,16 @@ def main():
             failed["elastic-agent"] = f"no logs in the SIEM for {stale} days (Elastic Agent missing or broken)"
         if not inv_ok:
             failed["glpi-agent"] = f"no GLPI inventory for {stale} days (GLPI Agent missing or broken)"
-        if family != "macos":
-            if name not in baseline:
-                failed["baseline"] = "no baseline status (baseline not installed / not running)"
-            else:
-                for chk, detail in baseline_failures(baseline[name]).items():
-                    failed[f"baseline:{chk}"] = f"baseline {chk}: {detail}" if detail else f"baseline {chk}"
-            if name not in enroll:
-                failed["enrollment"] = "no enrollment status (not enrolled with the SOC enrollment bundle)"
-            else:
-                for comp in enrollment_failures(enroll[name]):
-                    failed[f"enrollment:{comp}"] = f"enrollment: {comp} failed"
+        if name not in baseline:                            # Windows, Linux and macOS
+            failed["baseline"] = "no baseline status (baseline not installed / not running)"
+        else:
+            for chk, detail in baseline_failures(baseline[name]).items():
+                failed[f"baseline:{chk}"] = f"baseline {chk}: {detail}" if detail else f"baseline {chk}"
+        if name not in enroll:
+            failed["enrollment"] = "no enrollment status (not enrolled with the SOC enrollment bundle)"
+        else:
+            for comp in enrollment_failures(enroll[name]):
+                failed[f"enrollment:{comp}"] = f"enrollment: {comp} failed"
         enc = gc.get("system_disk_encryption")
         skipped = re.search(r"\[skipped: ([\w,]+)\]", baseline.get(name, ""))   # enrollment -Skip encryption
         enc_skipped = bool(skipped and "encryption" in skipped.group(1).split(","))

@@ -8,7 +8,7 @@
 #   Windows Endpoints : System (incl. Windows Security log) + Windows (Sysmon, PowerShell, …)
 #   Linux Endpoints   : System (auth, syslog, metrics) + Auditd Manager (kernel audit, rules in
 #                       detection_rules/auditd_rules.conf)
-#   macOS Endpoints   : System
+#   macOS Endpoints   : System (+ /var/log/soc-status.log: SOC baseline / enrollment / USB status)
 #
 # Enrollment commands for each policy: lib/agent_enrollment.sh
 # ---------------------------------------------------------------
@@ -106,11 +106,80 @@ print(json.dumps({k: v for k, v in d.items() if k in keep}))')
     || echo "  WARNING: could not apply the auditd rules (detection_rules/auditd_rules*.conf)"
 }
 
+# macOS: the SOC scripts (baseline, enrollment, USB logging) write syslog-format status lines to
+# /var/log/soc-status.log (logger only reaches the unified log on macOS) - add it to the syslog stream.
+macos_status_log() {
+  local pp body
+  pp=$(kb GET "/api/fleet/package_policies?perPage=100" | json "next((p['id'] for p in d['items'] if p['name']=='system-macos-endpoints'), '')")
+  [[ -n "$pp" ]] || return 0
+  body=$(kb GET "/api/fleet/package_policies/$pp?format=simplified" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)["item"]
+v = d["inputs"]["system-logfile"]["streams"]["system.syslog"]["vars"]
+if "/var/log/soc-status.log" in v.get("paths", []):
+    sys.exit(0)                      # unchanged - no new policy revision
+v["paths"] = v.get("paths", []) + ["/var/log/soc-status.log"]
+keep = ("name", "namespace", "description", "policy_ids", "package", "inputs", "vars")
+print(json.dumps({k: v for k, v in d.items() if k in keep}))')
+  [[ -n "$body" ]] || return 0
+  kb PUT "/api/fleet/package_policies/$pp?format=simplified" "$body" | grep -q '"item"' \
+    && echo "  macOS Endpoints: reading /var/log/soc-status.log (SOC baseline / enrollment status)" \
+    || echo "  WARNING: could not add /var/log/soc-status.log to the macOS Endpoints policy"
+}
+
+# macOS: XProtect / XProtect Remediator (built-in malware protection) log to the unified log only. The
+# "Custom macOS Unified Logs" integration (unifiedlogs, beta) streams the matching messages live
+# (log stream with an NSPredicate) to logs-unifiedlogs.xprotect-default -> rule "SOC - macOS XProtect
+# detected malware". The dataset can only be set when the integration is created; the predicates are
+# updated on every run (MACOS_XPROTECT_PREDICATES below - verify them on a Mac: elk/README.md 2.11).
+MACOS_XPROTECT_PREDICATES='["subsystem == \"com.apple.XProtectFramework.PluginAPI\"", "process == \"XProtect\" OR process == \"XprotectService\""]'
+macos_xprotect() {
+  local policy pp ver body
+  policy=$(kb GET "/api/fleet/agent_policies?perPage=100" | json "next((p['id'] for p in d['items'] if p['name']=='macOS Endpoints'), '')")
+  [[ -n "$policy" ]] || return 0
+  ver=$(kb GET "/api/fleet/epm/packages/unifiedlogs?prerelease=true" | json "d['item']['version']")
+  [[ -n "$ver" ]] || { echo "  WARNING: unifiedlogs integration not found in the package registry - no XProtect logs"; return 0; }
+  if ! kb GET "/api/fleet/epm/packages/unifiedlogs?prerelease=true" | grep -q '"status":"installed"'; then
+    echo "Installing integration package: unifiedlogs $ver (beta)"
+    kb POST "/api/fleet/epm/packages/unifiedlogs/$ver?prerelease=true" '{"force":true}' >/dev/null
+  fi
+  pp=$(kb GET "/api/fleet/package_policies?perPage=100" | json "next((p['id'] for p in d['items'] if p['name']=='unifiedlogs-xprotect-macos-endpoints'), '')")
+  if [[ -z "$pp" ]]; then
+    body=$(POLICY="$policy" VER="$ver" PRED="$MACOS_XPROTECT_PREDICATES" python3 -c '
+import json, os
+print(json.dumps({"policy_ids": [os.environ["POLICY"]], "name": "unifiedlogs-xprotect-macos-endpoints", "namespace": "default",
+  "description": "XProtect / XProtect Remediator messages from the macOS unified log (SOC)",
+  "package": {"name": "unifiedlogs", "version": os.environ["VER"]},
+  "inputs": {"unifiedlogs-unifiedlogs": {"enabled": True, "streams": {"unifiedlogs.unifiedlogs": {"enabled": True, "vars": {
+      "data_stream.dataset": "unifiedlogs.xprotect", "predicate": json.loads(os.environ["PRED"]), "tags": ["soc-xprotect"]}}}}}}))')
+    kb POST "/api/fleet/package_policies?format=simplified" "$body" | grep -q '"item"' \
+      && echo "  macOS Endpoints: streaming XProtect messages from the unified log" \
+      || echo "  WARNING: could not add the XProtect unified log integration to macOS Endpoints"
+    return 0
+  fi
+  body=$(kb GET "/api/fleet/package_policies/$pp?format=simplified" | PRED="$MACOS_XPROTECT_PREDICATES" python3 -c '
+import sys, json, os
+d = json.load(sys.stdin)["item"]
+v = d["inputs"]["unifiedlogs-unifiedlogs"]["streams"]["unifiedlogs.unifiedlogs"]["vars"]
+want = json.loads(os.environ["PRED"])
+if v.get("predicate") == want:
+    sys.exit(0)                      # unchanged - no new policy revision
+v["predicate"] = want
+keep = ("name", "namespace", "description", "policy_ids", "package", "inputs", "vars")
+print(json.dumps({k: v for k, v in d.items() if k in keep}))')
+  [[ -n "$body" ]] || return 0
+  kb PUT "/api/fleet/package_policies/$pp?format=simplified" "$body" | grep -q '"item"' \
+    && echo "  macOS Endpoints: XProtect predicates updated" \
+    || echo "  WARNING: could not update the XProtect predicates"
+}
+
 ensure_policy "Windows Endpoints" "Windows clients and servers: Security log, Sysmon, PowerShell" system windows
 ensure_policy "Linux Endpoints"   "Linux servers and clients: syslog, auth, kernel audit"         system auditd_manager
 ensure_policy "macOS Endpoints"   "macOS clients"                                                 system
 enable_windows_streams
 apply_auditd_rules
+macos_status_log
+macos_xprotect
 
 # Prepare the data streams of the endpoint integrations, so the detection rules can run before the
 # first event arrives (EQL / ES|QL rules FAIL on unknown fields - after a new install every rule that
@@ -213,10 +282,11 @@ ensure_data_view soc-windows  "Windows endpoints"       "logs-windows.*,logs-sys
 ensure_data_view soc-linux    "Linux / macOS endpoints" "logs-system.auth-*,logs-system.syslog-*"
 ensure_data_view soc-web      "Web server"              "logs-apache.access-*"
 ensure_data_view soc-glpi     "GLPI inventory"          "logs-glpi.computer-*,logs-glpi.device-*,logs-glpi.software-*"
-ensure_data_view soc-vulns    "Vulnerabilities"         "logs-glpi.vulnerability-*"
+ensure_data_view soc-vulns    "Vulnerabilities"         "logs-glpi.vulnerability-*,logs-gvm.vulnerability-*"
 ensure_data_view soc-unknown-devices "Devices not in the inventory" "logs-glpi.unknown_device-*"
 ensure_data_view soc-support-end     "Support end (OS, software, hardware)" "logs-glpi.support_end-*"
 ensure_data_view soc-compliance      "Endpoint compliance"                  "logs-glpi.compliance-*"
+ensure_data_view soc-expiry          "Expiry dates"                         "logs-soc.expiry-*"
 # Web host logs: keep the raw request URL when the Apache pipeline cannot parse it
 # (attack payloads such as ${jndi:...} are often invalid URLs and would be lost),
 # and take the website (url.domain) from the file name of fetch_webhost_logs.sh.
@@ -236,5 +306,35 @@ curl -s --cacert data/certs/ca/ca.crt -u "elastic:${ELASTIC_PASSWORD}" -H 'Conte
       "field": "log.file.path",
       "patterns": ["webhost_%{DATA:labels.webhost_account}__%{DATA:url.domain}__"],
       "ignore_missing": true, "ignore_failure": true}}]}' | grep -q acknowledged || echo "WARNING: could not create pipeline logs-apache.access@custom"
+
+# Networks outside the SOC (EXCLUDED_NETWORKS in detection_rules/custom_vars.conf, e.g. a freelancer
+# network): pfSense and NetFlow events from or to them are dropped before they are stored - no data,
+# no alerts. logs@custom is called by logs@default-pipeline (NetFlow from Logstash) and at the end of
+# every Fleet integration pipeline (pfSense, after parsing). Host logs (Windows / Linux) are kept.
+EXCL_NETS=$(python3 - detection_rules/custom_vars.conf <<'PY'
+import ipaddress, json, sys
+nets = []
+try:
+    for line in open(sys.argv[1]):
+        if line.startswith("EXCLUDED_NETWORKS="):
+            for n in line.split("=", 1)[1].split("#", 1)[0].split():
+                try:
+                    nets.append(str(ipaddress.ip_network(n, strict=False)))
+                except ValueError:
+                    print(f"WARNING: EXCLUDED_NETWORKS: invalid network {n} - ignored", file=sys.stderr)
+except OSError:
+    pass
+print(json.dumps(nets))
+PY
+)
+if [[ "$EXCL_NETS" == "[]" ]]; then
+  EXCL_PROC='[]'
+else
+  EXCL_PROC='[{"drop": {
+      "description": "pfSense / NetFlow events from or to EXCLUDED_NETWORKS",
+      "if": {"lang": "painless", "params": {"nets": '"$EXCL_NETS"'}, "source": "def ds = ctx.data_stream?.dataset; if (ds != \"netflow.pfsense\" && ds != \"pfsense.log\") { return false; } for (def f : [ctx.source?.ip, ctx.destination?.ip, ctx.client?.ip]) { if (f instanceof String) { for (def n : params.nets) { if (new CIDR(n).contains(f)) { return true; } } } } return false;"}}}]'
+fi
+es PUT _ingest/pipeline/logs@custom '{"description": "SOC: drop pfSense / NetFlow events of EXCLUDED_NETWORKS ('"${EXCL_NETS//\"/}"') - managed by kibana_setup.sh", "processors": '"$EXCL_PROC"'}' \
+  | grep -q acknowledged || echo "WARNING: could not create pipeline logs@custom (EXCLUDED_NETWORKS)"
 
 echo "Kibana setup OK"

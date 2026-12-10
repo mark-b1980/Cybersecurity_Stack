@@ -12,6 +12,28 @@ COMPONENTS=elastic velociraptor glpi sysmon hardening baseline
 # Microsoft Defender ASR rules: Audit (start here, check events 1122 for 2-4 weeks) | Enforce | Disable
 ASR_MODE=Audit
 
+# Windows AppLocker (baseline, endpoint_security/baseline/README.md 2.4): Enforce | Audit | Off
+#   Enforce: only Windows, Program Files, signed programs / scripts / installers, NETLOGON / SYSVOL and
+#   the site paths below run for normal users; administrators run everything. Blocks -> SIEM alert.
+#   Audit: nothing is blocked, "would have been blocked" events only (to find the site paths first).
+#   One host: enroll.ps1 -Skip applocker (removes the policy from that host).
+# Site paths: enrollment/site/applocker-allow.conf - one path per line, e.g.
+#   \\fileserver\scripts\*      D:\Tools\*      %OSDRIVE%\ERP\Client\*
+#   Only paths that normal users can NOT write to (otherwise anything they copy there runs).
+APPLOCKER_MODE=Enforce
+
+# Windows BitLocker start-up PIN (TPM + PIN) on laptops / tablets: laptops | off
+#   laptops: the baseline detects laptops / tablets (chassis type, firmware profile, internal battery),
+#   allows TPM + PIN and reports a missing PIN ("SOC - Endpoint baseline not met"); the admin types it
+#   during the interactive enrollment (or soc-baseline-windows.ps1 -SetBitLockerPin). Desktops: TPM only.
+BITLOCKER_PIN=laptops
+
+# Windows: the baseline reports hosts whose newest installed update is older than UPDATE_MAX_DAYS and
+# hosts that have not done a restart required by updates for REBOOT_MAX_DAYS ("SOC - Endpoint baseline
+# not met"). Updates themselves come from Windows Update / WSUS / Intune.
+UPDATE_MAX_DAYS=30
+REBOOT_MAX_DAYS=7
+
 # Linux: Sysmon for Linux needs the Microsoft package repository (yes | no)
 SYSMON_LINUX=yes
 

@@ -15,7 +15,8 @@
 # data/enrollment/macos/    GLPI-Agent-<v>_<arch>.pkg + glpi-agent-soc.cfg   (README 5.1)
 # data/enrollment/baseline/ endpoint baseline (../endpoint_security/baseline) for this site:
 #                           soc-baseline-windows.ps1 + soc-baseline.json (key escrow to this
-#                           server for computers without AD), soc-baseline-linux.sh
+#                           server for computers without AD / FileVault keys), soc-baseline-linux.sh,
+#                           soc-baseline-macos.sh
 #
 # The scripts contain the server URL, the CA certificate and the inventory password
 # (INVENTORY_USER / INVENTORY_PASSWORD from .env) - treat them as secrets (mode 600),
@@ -148,7 +149,7 @@ EOF
 
 # --- Endpoint baseline + key escrow config (README 5.4) ----------------------------
 BL="$SCRIPT_DIR/../endpoint_security/baseline"
-cp "$BL/soc-baseline-windows.ps1" "$BL/soc-baseline-linux.sh" "$OUT/baseline/"
+cp "$BL/soc-baseline-windows.ps1" "$BL/soc-baseline-linux.sh" "$BL/soc-baseline-macos.sh" "$OUT/baseline/"
 python3 - "$OUT/baseline/soc-baseline.json" "${URL}soc-escrow" "$INVENTORY_USER" "$INVENTORY_PASSWORD" \
           data/certs/ca.crt data/keys/escrow.pub.pem <<'PYEOF'
 import base64, json, subprocess, sys
@@ -161,7 +162,8 @@ exp = int(run("-text").split("Exponent:")[1].split()[0])
 b64 = lambda n: base64.b64encode(n.to_bytes((n.bit_length() + 7) // 8, "big")).decode()
 xml = f"<RSAKeyValue><Modulus>{b64(mod)}</Modulus><Exponent>{b64(exp)}</Exponent></RSAKeyValue>"
 json.dump({"EscrowUrl": url, "EscrowUser": user, "EscrowPassword": pw, "EscrowCaPem": open(ca).read(),
-           "EscrowPublicKeyXml": xml, "LapsException": ""}, open(out, "w"), indent=1)
+           "EscrowPublicKeyXml": xml, "EscrowPublicKeyPem": open(pub).read(),   # PEM: macOS (openssl)
+           "LapsException": ""}, open(out, "w"), indent=1)
 PYEOF
 
 find "$OUT" -type f -exec chmod 600 {} +

@@ -48,9 +48,21 @@ DISK_EXCLUDED_MOUNTS=
 # Use the subnet of the guest Wi-Fi (the SSID is not visible in the logs).
 GUEST_NETWORKS=
 
+# Networks outside the SOC (e.g. a freelancer / tenant network on its own pfSense interface):
+# their pfSense and NetFlow events are dropped before they are stored (no data, no alerts),
+# they are not scanned (GVM, GLPI network discovery) and the hunts ignore them. Host logs
+# (Windows / Linux) of your own systems are kept. Isolate the network on the pfSense.
+# Apply: ./restart.sh in elk/ (pipeline), glpi/restart.sh (discovery). Space-separated CIDRs.
+EXCLUDED_NETWORKS=
+
 # Hosts that legitimately administer others (admin PC, RMM / backup / management server) -
 # ignored as source by hunt-new-admin-conn.py.
 ADMIN_SOURCES=
+
+# --- GVM export (scripts/gvm-export.py) ---
+# Days without a finished weekly GVM scan before it is reported (stack message gvm-export). Default 9.
+GVM_SCAN_STALE_DAYS=
+# VULN_EXCLUDED_CVES below also applies to the GVM findings; GVM false positives: override in the GVM web UI.
 
 # --- Vulnerable-software hunt (scripts/hunt-vulnerable-software.py, GLPI inventory x NVD / KEV) ---
 # Words: software whose name contains one of them is not checked (case-insensitive), e.g. a
@@ -100,3 +112,19 @@ EOL_EXCLUDED=
 # Software names the automatic match misses: <words in the name>=<endoflife.date product>,
 # "_" for spaces, e.g. Acme_ERP_Server=acme-erp  (products: https://endoflife.date)
 EOL_ALIASES=
+
+# --- Expiry hunt (scripts/hunt-expiry.py) ---
+# The stack's own certificate files (ELK, GLPI, Velociraptor, enrollment/site/ca) are always checked.
+# Alert stages in days before expiry (each stage alerts once, "expired" always alerts).
+EXPIRY_STAGES=30 14 7
+# TLS endpoints whose certificate is checked (host:port, :443 if omitted): pfSense GUI, NAS, controllers,
+# public web sites, e.g. EXPIRY_TLS_HOSTS=192.168.2.1:443 nas.int.example.at:443 www.example.at
+EXPIRY_TLS_HOSTS=
+# Domains whose registration expiry is read from the registry (RDAP - only the name is sent). .de / .at
+# publish no expiry date: listed as "no date", renewal is with the registrar (auto-renew).
+EXPIRY_DOMAINS=
+# Manual expiry dates <name>=<YYYY-MM-DD>, no spaces in the name: app secrets, licences, contracts,
+# e.g. EXPIRY_DATES=m365-app-secret=2027-03-01 firewall-licence=2027-06-30
+EXPIRY_DATES=
+# Words: items whose name or source contains one of them are not reported. Reason + date as comment.
+EXPIRY_EXCLUDED=

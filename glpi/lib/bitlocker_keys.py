@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""bitlocker_keys.py - BitLocker recovery keys of computers WITHOUT AD (README 5.4).
+"""bitlocker_keys.py - BitLocker (Windows without AD) and FileVault (macOS) recovery keys (README 5.4).
 
-soc-baseline-windows.ps1 encrypts the recovery password with the stack's public key
+soc-baseline-windows.ps1 / soc-baseline-macos.sh encrypt the recovery password / key with the stack's public key
 (data/keys/escrow.pub.pem, RSA-OAEP) and posts it to https://<server>:8443/soc-escrow.
 nginx logs the request to data/escrow/escrow.log. This script
 
@@ -20,9 +20,11 @@ LOG = os.path.join(HERE, "data", "escrow", "escrow.log")
 KEY = os.path.join(HERE, "data", "keys", "escrow.key")
 MARK = "SOC-ESCROW:"
 # fields come from the network -> strict formats (also keeps them safe inside SQL / HTML)
-VALID = {"host": r"[A-Za-z0-9._-]{1,64}", "serial": r"[A-Za-z0-9 ._/-]{0,64}", "volume": r"[A-Z]:",
+VALID = {"host": r"[A-Za-z0-9._-]{1,64}", "serial": r"[A-Za-z0-9 ._/-]{0,64}", "volume": r"[A-Z]:|/",
          "protector": r"\{[0-9A-Fa-f-]{36}\}", "time": r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",
-         "key": r"[A-Za-z0-9+/=]{100,2000}", "type": r"bitlocker"}
+         "key": r"[A-Za-z0-9+/=]{100,2000}", "type": r"bitlocker|filevault"}
+VALID_VOLUME = {"bitlocker": r"[A-Z]:", "filevault": r"/"}
+NAMES = {"bitlocker": ("BitLocker", "soc-baseline-windows.ps1"), "filevault": ("FileVault", "soc-baseline-macos.sh")}
 
 
 def env(key):
@@ -57,7 +59,8 @@ def received():
             body = json.loads(entry["body"])
         except (ValueError, KeyError, TypeError):
             continue
-        if all(re.fullmatch(p, str(body.get(k, ""))) for k, p in VALID.items()):
+        if all(re.fullmatch(p, str(body.get(k, ""))) for k, p in VALID.items()) \
+                and re.fullmatch(VALID_VOLUME[body["type"]], body["volume"]):
             body["ip"] = entry.get("ip", "")
             recs.append(body)
         else:
@@ -95,16 +98,17 @@ def do_import(quiet=False):
         if not cid:
             pending.append(r["host"])
             continue
-        content = (f"<p><strong>BitLocker recovery key (encrypted)</strong> - volume {r['volume']}, protector {pid}</p>"
-                   f"<p>Received {r['time']} from {r['ip']} (soc-baseline-windows.ps1). Decrypt on the stack host: "
-                   f"<code>glpi/bitlocker_keys.py show {r['host']}</code></p><p>{MARK}{r['key']}</p>")
+        kind, script = NAMES[r["type"]]
+        content = (f"<p><strong>{kind} recovery key (encrypted)</strong> - volume {r['volume']}, protector {pid}</p>"
+                   f"<p>Received {r['time']} from {r['ip']} ({script}). Decrypt on the stack host: "
+                   f"<code>glpi/lib/bitlocker_keys.py show {r['host']}</code></p><p>{MARK}{r['key']}</p>")
         sql("INSERT INTO glpi_notepads (itemtype, items_id, date_creation, date_mod, users_id, users_id_lastupdater, "
             f"content, visible_from_ticket) VALUES ('Computer', {int(cid)}, NOW(), NOW(), 0, 0, {q(content)}, 0);")
         have[pid] = cid
         new += 1
     pend = sorted(set(pending))
     if new or not quiet:
-        print(f"BitLocker key escrow: {new} new key(s) stored in GLPI, {len(have)} in total"
+        print(f"Recovery key escrow (BitLocker / FileVault): {new} new key(s) stored in GLPI, {len(have)} in total"
               + (f"; waiting for the GLPI inventory of: {', '.join(pend)}" if pend else ""))
     return 0
 
@@ -114,10 +118,10 @@ def do_list():
                f"JOIN glpi_computers c ON c.id = n.items_id WHERE n.itemtype='Computer' AND n.content LIKE '%{MARK}%' "
                f"ORDER BY c.name, n.date_creation;")
     for name, serial, date, content in rows:
-        m = re.search(r"volume ([A-Z]:), protector (\{[0-9A-Fa-f-]{36}\})", content)
+        m = re.search(r"volume ([A-Z]:|/), protector (\{[0-9A-Fa-f-]{36}\})", content)
         print(f"{name:20} {serial:20} {date}  {m.group(1) if m else '?'} {m.group(2) if m else '?'}")
     if not rows:
-        print("No escrowed BitLocker keys in GLPI.")
+        print("No escrowed recovery keys in GLPI.")
 
 
 def decrypt(b64):
@@ -143,9 +147,9 @@ def do_show(name):
         found = [(r["host"], r["time"], f"volume {r['volume']}, protector {r['protector']} {MARK}{r['key']}")
                  for r in received() if r["host"].lower() == name.lower()]
     if not found:
-        sys.exit(f"No escrowed BitLocker key for '{name}'.")
+        sys.exit(f"No escrowed recovery key for '{name}'.")
     for n, d, content in found:
-        m = re.search(r"volume ([A-Z]:), protector (\{[0-9A-Fa-f-]{36}\})", content)
+        m = re.search(r"volume ([A-Z]:|/), protector (\{[0-9A-Fa-f-]{36}\})", content)
         k = re.search(re.escape(MARK) + r"([A-Za-z0-9+/=]+)", content)
         print(f"{n}  {m.group(1)}  protector {m.group(2)}  stored {d}")
         print(f"  recovery key: {decrypt(k.group(1))}")

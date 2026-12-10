@@ -27,6 +27,8 @@ Work through these steps in order. Everything that can be automated runs in the 
 | 5 | pfSense sends logs, NetFlow | [2.3](#23-pfsense--step-by-step) a–g |
 | 6 | Access points / switches send logs | [2.5](#25-access-points-and-switches-port-5143--514) (Omada or Cisco) |
 | 6b | TrueNAS backup / file server sends logs | [2.9](#29-truenas-port-5144) |
+| 6c | Hypervisors (Proxmox VE, ESXi), server management boards and UPS send logs | [2.10](#210-hypervisors-and-ups-proxmox-ve-esxi-ups) |
+| 6d | macOS XProtect messages (after the first Mac is enrolled – verify, then enable the rule) | [2.11](#211-macos-xprotect-unified-log) |
 | 7 | Stack scripts report errors | [2.4](#24-stack-messages-port-5142); all scheduled jobs are installed by `setup_on_debian_13.sh` (`/etc/cron.d/soc-stack`) |
 | 8 | Enroll Windows / Linux / macOS hosts | all agents at once with the enrollment bundle: [CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md) (Elastic Agent alone: [6](#6-endpoint-enrollment-elastic-agent), scripts in `elk/data/enrollment/`) |
 | 9 | Check data arrives | [2.1](#21-overview) "Test whether data arrives", Kibana Discover with the data views |
@@ -111,20 +113,22 @@ Check: Kibana -> `Stack Management` -> `Index Lifecycle Policies` -> `soc-retent
 |---|---|---|---|
 | `5141/udp` | pfSense remote syslog (firewall, pfBlockerNG, DNS resolver, Suricata, DHCP, VPN, auth, system) | `logs-pfsense.log-default` | Kibana **pfSense integration** (ingest pipeline) |
 | `5142/udp`, `5142/tcp` | **Stack messages** – backup, cron and other scripts report failures | `logs-stack.syslog-default` | Logstash (RFC 5424 / RFC 3164) |
-| `5143/udp`, `514/udp` | **APs and switches** – Omada or Cisco, depending on the client. `514` is the standard syslog port for devices without a port setting (Cisco Catalyst 1200/1300, CBW150AX); both ports go to the same input | `logs-network.syslog-default` | Logstash (syslog; Cisco `%FAC-SEV-MNEMONIC` detected automatically) |
+| `5143/udp`, `514/udp` | **APs and switches** – Omada or Cisco, depending on the client. `514` is the standard syslog port for devices without a port setting (Cisco Catalyst 1200/1300, CBW150AX); both ports go to the same input. Also ESXi, Proxmox VE without an agent, iDRAC / iLO and UPS network cards ([2.10](#210-hypervisors-and-ups-proxmox-ve-esxi-ups)) | `logs-network.syslog-default` | Logstash (syslog; Cisco `%FAC-SEV-MNEMONIC` detected automatically) |
 | `5144/udp`, `5144/tcp` | **TrueNAS** backup / file servers – kernel and ZFS (`zed`) messages, SSH / SMB / Web UI logins, audit log (snapshot / dataset / task changes), see [2.9](#29-truenas-port-5144) | `logs-truenas.syslog-default` | Logstash (RFC 5424 / RFC 3164), `observer.vendor: TrueNAS` |
 | `2055/udp` | NetFlow v9 / IPFIX from pfSense softflowd | `logs-netflow.pfsense-default` (30 days) | Logstash `netflow` codec |
 | `5044/tcp` | Beats (reserved, currently unused) | `logs-beats.generic-default` | – |
-| `8220/tcp` | Fleet Server – Elastic Agents (Windows / Linux / macOS, see [6](#6-endpoint-enrollment-elastic-agent)) | `logs-windows.*`, `logs-system.*` | Fleet integrations |
+| `8220/tcp` | Fleet Server – Elastic Agents (Windows / Linux / macOS, see [6](#6-endpoint-enrollment-elastic-agent)) | `logs-windows.*`, `logs-system.*`, `logs-unifiedlogs.xprotect-*` (macOS XProtect, [2.11](#211-macos-xprotect-unified-log)) | Fleet integrations |
 | – | **Web host access logs** `data/ingest/filebeat/webhost_*.log` – downloaded daily by `script_samples/fetch_webhost_logs.sh` (all domains of one or more hosting accounts, `webhosts.conf`; domain → `url.domain`) | `logs-apache.access-default` | Kibana **Apache integration** pipeline (Apache / Nginx combined format) + `logs-apache.access@custom` (keeps invalid attack URLs, sets `url.domain` from the file name) |
 | – | Other files dropped into `data/ingest/filebeat/*.log` | Filebeat default | – |
 | – | Files dropped into `data/ingest/logstash/` | `logs-ingest.file-default` | – |
 | – | **GLPI inventory** (computers, installed software) – daily export from the GLPI database by `scripts/glpi-siem-export.py`, see [2.7](#27-glpi-inventory-and-vulnerable-software) | `logs-glpi.computer-default`, `logs-glpi.software-default` | script (ECS fields) |
 | – | **Vulnerable software** – findings of `scripts/hunt-vulnerable-software.py` (GLPI inventory × NVD / CISA KEV), [7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev) | `logs-glpi.vulnerability-default` | script (ECS `vulnerability.*`) |
+| – | **GVM scan results** – findings of the weekly vulnerability scans, exported daily by `scripts/gvm-export.py`, [7.10](#710-gvm-scan-results-vulnerability-scans) | `logs-gvm.vulnerability-default` | script (ECS `vulnerability.*`) |
 | – | **GLPI devices** (network devices, printers, phones, peripherals) – same export, [2.7](#27-glpi-inventory-and-vulnerable-software) | `logs-glpi.device-default` | script |
 | – | **Devices not in the inventory** – findings of `scripts/hunt-unknown-devices.py`, [7.7](#77-hunt-devices-not-in-the-inventory) | `logs-glpi.unknown_device-default` | script |
 | – | **Vendor support end** – findings of `scripts/hunt-support-end.py`, [7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate) | `logs-glpi.support_end-default` | script |
 | – | **Endpoint compliance** – non-compliant computers found by `scripts/hunt-endpoint-compliance.py`, [7.9](#79-hunt-non-compliant-endpoints) | `logs-glpi.compliance-default` | script |
+| – | **Expiry dates** – certificates of the stack, TLS endpoints, domains and manual dates checked by `scripts/hunt-expiry.py`, [7.11](#711-hunt-expiry-dates-certificates-domains-secrets) | `logs-soc.expiry-default` | script |
 
 All ports are opened in ufw by `setup_on_debian_13.sh`. Timestamps without a time zone (RFC 3164) are interpreted as `Europe/Vienna` (`logstash.conf`).
 
@@ -159,7 +163,7 @@ POST logs-pfsense.log-default/_rollover
 
 pfSense dashboards: Kibana -> `Analytics` -> `Dashboards` -> search `pfSense`.
 
-**NetFlow – no integration needed.** NetFlow is decoded by Logstash itself (`netflow` codec) and written to `logs-netflow.pfsense-default`; template and ILM policy come from the `setup` container. The Kibana *NetFlow Records* integration is **not** used – it expects agent-collected data with different field names. Useful fields: `netflow.ipv4_src_addr`, `netflow.ipv4_dst_addr`, `netflow.l4_src_port`, `netflow.l4_dst_port`, `netflow.protocol` (6 = TCP, 17 = UDP), `netflow.in_bytes`, `netflow.in_pkts`. Example: `netflow.ipv4_src_addr: 192.168.10.50 and netflow.l4_dst_port: 443`. Own charts (e.g. top talkers) with `Lens`.
+**NetFlow – no integration needed.** NetFlow is decoded by Logstash itself (`netflow` codec) and written to `logs-netflow.pfsense-default`; template and ILM policy come from the `setup` container. The Kibana *NetFlow Records* integration is **not** used – it expects agent-collected data with different field names. Useful fields: `source.ip`, `destination.ip` (copied by Logstash, type IP – use these for queries, CIDR ranges and exceptions; `netflow.ipv4_src_addr` / `ipv4_dst_addr` are plain text, so `192.168.0.0/16` does not match them), `netflow.l4_src_port`, `netflow.l4_dst_port`, `netflow.protocol` (6 = TCP, 17 = UDP), `netflow.in_bytes`, `netflow.in_pkts`. Example: `source.ip: 192.168.10.0/24 and netflow.l4_dst_port: 443`. Own charts (e.g. top talkers) with `Lens`.
 
 ### 2.3 pfSense – step by step
 
@@ -224,6 +228,8 @@ Replace `<ELK_IP>` with the IP of the stack host. The pfSense must reach it on t
 
 Noise filter: flows to / from the DNSBL virtual IP `10.0.0.1` are dropped by Logstash before they are stored – these are clients connecting to blocked domains (ads, trackers, telemetry), which can be over 90 % of all flows; the domain and client are already in the DNS resolver logs.
 
+Excluded networks: pfSense and NetFlow events from or to `EXCLUDED_NETWORKS` (`detection_rules/custom_vars.conf`, [7](#7-detection-rules)) are dropped by the ingest pipeline `logs@custom` (managed by `lib/kibana_setup.sh`) – nothing is stored for networks outside the SOC.
+
 Retention: the setup container creates the ILM policy `netflow-30d` (daily rollover, delete after 30 days) – independent of `LOG_RETENTION_DAYS` ([1.1](#11-log-retention)). Change `min_age` in `docker-compose.yml` if a longer history is needed and disk space allows.
 
 **g) Check on the pfSense**
@@ -252,6 +258,8 @@ source "$STACK/script_samples/stack_event.sh"; stack_event err mybackup "somethi
 | `process.name` | tag (`-t`), e.g. `urbackup`, `heartbeat`, `fetch_webhost_logs` |
 | `host.hostname` | sending host |
 | `message` | the text |
+
+The TrueNAS backup check (`true_nas/backup-check.sh`, `SIEM_HOST`) also reports here (`process.name: backup-check`) – [TrueNAS README 10.5](../true_nas/README.md#105-daily-backup-check-cron-job).
 
 **Alerting (automatic):** **every** message on this port creates a **high** alert "SOC - Stack message received" (custom rule `pentest-experts-com-stack-message` in `detection_rules/custom/pentest-experts-com.ndjson`, imported by `lib/detection_rules.sh`). So only send problems here – never routine "OK" messages, and never forward a host's whole syslog to 5142 (e.g. an old rsyslog `*.* @<ELK_IP>:5142` line in `/etc/rsyslog.d/`).
 
@@ -391,7 +399,7 @@ GLPI ([`glpi/`](../glpi/README.md)) collects the hardware and software inventory
 
 ### 2.8 Planned sources
 
-Not connected yet – document them here once added: GVM (scan results / service logs), Velociraptor, TrueNAS alerts via the API (SMART / pool alerts of the TrueNAS middleware are not in its syslog), UrBackup server, Microsoft 365 audit logs.
+Not connected yet – document them here once added: Velociraptor, TrueNAS alerts via the API (SMART / pool alerts of the TrueNAS middleware are not in its syslog), UrBackup server, Microsoft 365 audit logs.
 
 ### 2.9 TrueNAS (port 5144)
 
@@ -408,6 +416,110 @@ What arrives and what the rules ([7](#7-detection-rules), `pentest-experts-com-t
 **Not in the syslog:** the alerts of the TrueNAS middleware itself (`SMART error`, `Pool … is DEGRADED`, scrub errors, failed replication) – they go to the TrueNAS alert services. Keep the e-mail alert service of the TrueNAS working ([TrueNAS README 11](../true_nas/README.md#11-hardening)); an API import is planned ([2.8](#28-planned-sources)). The message texts of the rules are taken from the TrueNAS / ZFS / sshd log formats and not yet verified against every TrueNAS version – after connecting a TrueNAS, check in Discover that disk, login and audit messages arrive and match (e.g. a failed SSH login as test).
 
 **Test** from any Linux host: `logger -n <ELK_IP> -P 5144 -d -t zed "class=checksum pool=test TEST"` → Discover, data view `TrueNAS` (raises a test alert "TrueNAS drive / ZFS pool error" – close it).
+
+### 2.10 Hypervisors and UPS (Proxmox VE, ESXi, UPS)
+
+Hypervisors, the management boards of physical servers and UPS units have no SOC agent of their own. They send syslog to the network device port `5143/udp` (`logs-network.syslog-default`, data view `Network devices`) – except Proxmox VE, which gets the normal Linux enrollment. pfSense: allow each device to the stack host, UDP `5143` (`Firewall` → `Rules` → interface of the device, usually MGMT). There are no detection rules for these messages yet; look at them in Discover (queries below) until rules are added.
+
+**Proxmox VE (Debian based) – preferred: Elastic Agent**
+
+1. Enroll the host like any Linux server ([CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md)), with `--skip encryption` (`sudo bash /tmp/soc-enroll.sh --skip encryption`) if the system disk is not LUKS encrypted (Proxmox installer default – document the exception, `COMPLIANCE_ENCRYPTION_EXCLUDED`).
+2. The agent collects the journal / system logs (logins to the web UI `pvedaemon` / `pveproxy`, `zed`, `smartd`, cluster and HA messages) and the host metrics; Proxmox VE counts as a server for "server stopped reporting" ([7](#7-detection-rules)).
+3. Proxmox notifications (backup job failed, replication, fencing, updates available): `Datacenter` → `Notifications` → keep an e-mail target for the operator.
+
+**Proxmox VE – without an agent (syslog only)**
+
+Proxmox VE only writes the journal; rsyslog forwards it:
+
+```sh
+apt install rsyslog
+cat > /etc/rsyslog.d/90-soc.conf <<'EOF2'
+# SOC SIEM - notices and above (logins, errors, ZFS, SMART, HA); not the whole syslog
+*.notice @<ELK_IP>:5143
+EOF2
+systemctl restart rsyslog
+logger -p user.warning "SOC syslog test from $(hostname)"
+```
+
+**VMware ESXi (7 / 8)**
+
+1. Host client → `Manage` → `System` → `Advanced settings` → `Syslog.global.logHost` = `udp://<ELK_IP>:5143` (vCenter: host → `Configure` → `System` → `Advanced System Settings`).
+2. Open the outgoing syslog port: `Networking` → `Firewall rules` → `syslog` → `Enable`.
+3. Or in the ESXi shell (SSH): 
+   ```sh
+   esxcli system syslog config set --loghost='udp://<ELK_IP>:5143'
+   esxcli network firewall ruleset set -r syslog -e true
+   esxcli system syslog reload
+   esxcli system syslog mark --message="SOC syslog test"
+   ```
+4. Hardware health (RAID controller, disks, power supplies, fans) only shows up when the vendor's add-on / CIM provider is installed (vendor custom ISO of Dell, HPE, Lenovo) – otherwise use the management board below.
+
+**Server management boards (iDRAC, iLO, XClarity) – hardware RAID, disks, power supplies**
+
+The board watches the hardware independently of the OS – the place to see a degraded hardware RAID. Dell iDRAC: `iDRAC Settings` → `Services` → `Remote Syslog` → enable, server `<ELK_IP>`, port `5143`. HPE iLO: `Management` → `Remote Syslog` → enable, server `<ELK_IP>`, port `5143`. Also keep the board's own e-mail alerts and put it in the MGMT network ([pfSense README 5](../pfsense/README.md#5-firewall-rules-minimum-baseline)).
+
+**UPS**
+
+| UPS connection | Setup |
+|---|---|
+| network card (APC NMC, Eaton Network-M2, CyberPower RMCARD) | web UI of the card → syslog: server `<ELK_IP>`, port `5143`, all event levels except debug (APC: `Configuration` → `Logs` → `Syslog`; Eaton: `Settings` → `General` → `System logs` → remote syslog). Also enable the card's e-mail alerts. |
+| USB to a TrueNAS | `System` → `Services` → `UPS` (built-in NUT): driver, shutdown on low battery → its messages (`upsmon`: on battery, on line power, battery low) reach the SIEM through the TrueNAS syslog ([2.9](#29-truenas-port-5144)) |
+| USB to a Linux host (Proxmox VE, stack host) | NUT, see below. With an Elastic Agent on the host the `upsmon` messages arrive with its system logs; without one forward them with the rsyslog line above. |
+
+NUT on Debian / Proxmox VE (UPS on USB, this host shuts down on low battery):
+
+```sh
+apt install nut
+nut-scanner -U                       # shows the driver section for the UPS
+cat >> /etc/nut/ups.conf <<'EOF2'
+[ups]
+  driver = usbhid-ups
+  port = auto
+EOF2
+sed -i 's/^MODE=.*/MODE=standalone/' /etc/nut/nut.conf
+cat >> /etc/nut/upsd.users <<'EOF2'
+[upsmon]
+  password = <random password>
+  upsmon primary
+EOF2
+echo 'MONITOR ups@localhost 1 upsmon <random password> primary' >> /etc/nut/upsmon.conf
+systemctl restart nut-server nut-monitor
+upsc ups@localhost ups.status        # OL = on line power, OB = on battery, LB = battery low
+```
+
+Other hosts on the same UPS: set `MODE=netserver` and `LISTEN <host IP>` (`upsd.conf`) on this host, `MODE=netclient` and `MONITOR ups@<host IP> 1 upsmon <password> secondary` on the others (allow TCP `3493` on the pfSense / ufw).
+
+**Test:** Discover, data view `Network devices` (Proxmox VE with agent: `Linux / macOS endpoints`), filter `host.hostname` = the device. UPS: pull the mains plug of the UPS for a few seconds → `on battery` / `on line power` appear.
+
+**Useful queries until rules exist:** `message : (*"on battery"* or *"battery low"* or *"low battery"* or *"replace battery"*)` (UPS) · `message : (*degraded* or *"predictive failure"* or *"virtual disk"* or *"power supply"* or *"fan"*) and host.hostname : <board>` (iDRAC / iLO) · `message : (*"authentication failure"* or *"Lost access to volume"* or *"APD"* or *"PDL"*)` (Proxmox / ESXi logins and storage).
+
+### 2.11 macOS XProtect (unified log)
+
+macOS has built-in malware protection: **XProtect** (signature check when a downloaded file is opened, signatures updated silently by Apple), **XProtect Remediator** (background scans that remove known malware) and Gatekeeper (checked by the baseline). They log only to the **unified log** (binary, read with `log`), not to a text file. The Kibana integration **Custom macOS Unified Logs** (`unifiedlogs`, **beta**) runs in the Elastic Agent and streams matching messages live (`log stream` with an NSPredicate filter) – no extra software on the Mac.
+
+| Part | Where |
+|---|---|
+| integration `unifiedlogs-xprotect-macos-endpoints` on the agent policy `macOS Endpoints`, dataset `unifiedlogs.xprotect`, tag `soc-xprotect` | `lib/kibana_setup.sh` `macos_xprotect` (run by `./restart.sh`) |
+| filter `MACOS_XPROTECT_PREDICATES`: subsystem `com.apple.XProtectFramework.PluginAPI`, processes `XProtect` / `XprotectService` – updated on every run | `lib/kibana_setup.sh` |
+| rule "SOC - macOS XProtect detected malware" (high) – **disabled** until the test below | `detection_rules/custom/pentest-experts-com.ndjson` |
+
+Apple doesn't document these log messages; the filter comes from public research and **must be verified on a Mac** before the rule is enabled.
+
+**Test on a Mac** (enrolled, agent with Full Disk Access):
+
+1. On the Mac – what XProtect really logs (last 7 days):
+   ```sh
+   log show --last 7d --info --predicate 'subsystem == "com.apple.XProtectFramework.PluginAPI"' | tail -50
+   log show --last 7d --info --predicate 'process == "XProtect" OR process == "XprotectService"' | tail -50
+   log show --last 7d --info --predicate 'subsystem BEGINSWITH "com.apple.XProtect" OR process BEGINSWITH "XProtect"' --style compact \
+     | awk '{print $4, $5}' | sort | uniq -c | sort -rn | head -30      # which processes / subsystems log how much
+   ```
+   Note how a scan and a result look (`XPEvent.structured` lines name the remediator and the outcome).
+2. Generate messages: download any app with a browser and open it (the scanner checks it on first open); XProtect Remediator scans run in the background when the Mac is idle – leave it switched on for a few hours.
+3. Apply and look: `./restart.sh` on the stack, then Kibana → Discover → `logs-unifiedlogs.xprotect-*` – the Mac's messages arrive within a minute. Too many → narrow `MACOS_XPROTECT_PREDICATES`; nothing → widen it (e.g. `subsystem BEGINSWITH "com.apple.XProtect"`), `./restart.sh` again.
+4. Rule: the EICAR test file is **not** detected by XProtect (Apple signatures only), so a real detection can't be triggered safely. Tighten the rule query to the result messages seen in step 1 (the current query only matches likely words), set `"enabled": true`, `lib/detection_rules.sh`.
+
+Until then the Mac's XProtect messages are only visible in Discover.
 
 ## 3. Backup – daily snapshots
 
@@ -548,7 +660,7 @@ Default `enabled_tags.conf`: `Sysmon`, `Windows Security Event Logs`, `PowerShel
 
 **Own rules**
 
-Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Seven files, 57 rules (client rules: see "Client-specific rules" below):
+Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana export format) and are versioned with the repository. All have the `rule_id` prefix `pentest-experts-com-` and the tag `SOC Custom`. Eight files, 59 rules (client rules: see "Client-specific rules" below):
 
 **`pentest-experts-com.ndjson` – internal / infrastructure (17):**
 
@@ -556,8 +668,9 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 |---|---|
 | Stack (5142) | every stack message (high) |
 | pfSense / Suricata | Suricata priority 1 (high) · priority-2 burst ≥ 10 / 15 min (medium) · web GUI brute force ≥ 5 / 10 min (high) · configuration change (medium) · web GUI login (low) |
-| NetFlow | internal port scan > 50 ports / 5 min (high) · SMB/RPC/RDP/Telnet/VNC/SQL from LAN to Internet (high) · DNS to other servers than `DNS_SERVERS` (medium) · > 2 GB upload to one external IP / hour (medium, ES\|QL) |
+| NetFlow | internal port scan > 50 ports / 5 min (high) · SMB/RPC/RDP/Telnet/VNC/SQL from LAN to Internet (high) · DNS to other servers than `DNS_SERVERS` (medium, one alert per host + server per 24 h; also flows the pfSense blocked) · > 2 GB upload to one external IP / hour (medium, ES\|QL) |
 | Windows | Defender malware detected (high) · Defender protection disabled / exclusion added (high) · AppLocker block (medium) · user added to Administrators / Domain Admins / … (high, EN + DE group names) · Elastic Agent stopped (high, also Linux) |
+| macOS | XProtect detected malware (high) – **disabled** until verified on a Mac ([2.11](#211-macos-xprotect-unified-log)) |
 | Linux | SSH brute force ≥ 10 / 5 min per source (high) |
 | Switches / APs | Cisco / Omada login failure, config change, err-disable, port-security violation (medium) |
 
@@ -591,6 +704,10 @@ Own rules live in `detection_rules/custom/` as NDJSON (one rule per line, Kibana
 | `logs-glpi.support_end-*` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)) | vendor support ended (medium) · vendor support ends within `EOL_WARN_DAYS` (low) |
 | `logs-glpi.compliance-*` ([7.9](#79-hunt-non-compliant-endpoints)) | endpoint not compliant (medium) |
 
+**`pentest-experts-com-gvm.ndjson` – vulnerability scans (2)**, from the GVM results ([7.10](#710-gvm-scan-results-vulnerability-scans), hourly, alert on `new: true`): critical vulnerability (CVSS ≥ 9) or known exploited CVE (KEV) found by the scan (high) · high vulnerability (CVSS 7.0–8.9) found by the scan (medium).
+
+**`pentest-experts-com-expiry.ndjson` – expiry dates (2)**, from `scripts/hunt-expiry.py` ([7.11](#711-hunt-expiry-dates-certificates-domains-secrets), hourly, alert on `soc.expiry.new: true`): certificate, domain or secret expired (high) · expires soon – once per stage `EXPIRY_STAGES` 30 / 14 / 7 days (medium).
+
 **`pentest-experts-com-truenas.ndjson` – TrueNAS backup / file servers (3)**, from the TrueNAS syslog ([2.9](#29-truenas-port-5144)): drive / ZFS pool error (high) · snapshot, dataset or protection task deleted – audit log (high) · 5 failed logins in 10 minutes (medium).
 
 **`pentest-experts-com-baseline.ndjson` – endpoint baseline (3)**, set up by the enrollment ([CLIENT_ENROLLMENT_HANDBOOK.md](../CLIENT_ENROLLMENT_HANDBOOK.md)):
@@ -616,8 +733,10 @@ Repeated alerts for the same host / drive are suppressed for 6–24 h. Needs enr
 | `MONITORED_SERVERS` | extra host names treated as servers by "server stopped reporting" (e.g. a Windows 11 PC running the ERP database) |
 | `DISK_EXCLUDED_MOUNTS` | mount points / drive letters excluded from the disk-full rules |
 | `GUEST_NETWORKS` | guest / visitor networks (CIDR) – ignored by the device and admin-connection hunts |
+| `EXCLUDED_NETWORKS` | networks outside the SOC (CIDR, e.g. a freelancer network) – pfSense / NetFlow events from or to them are dropped by the ingest pipeline `logs@custom` (written by `lib/kibana_setup.sh` → `./restart.sh`), not scanned (GVM, GLPI discovery), ignored by the hunts. Host logs are kept |
 | `ADMIN_SOURCES` | admin PC, RMM / backup server – ignored as source by the admin-connection hunt |
 | `VULN_EXCLUDED_SOFTWARE`, `VULN_EXCLUDED_CVES` | software name words / CVE IDs ignored by the vulnerable-software hunt (checked: not applicable, mitigated, accepted risk) |
+| `GVM_SCAN_STALE_DAYS` | days without a finished GVM scan before a SOC scan task is reported as stale (9, [7.10](#710-gvm-scan-results-vulnerability-scans)) |
 | `VULN_MIN_CVSS`, `VULN_SCAN_LINUX`, `VULN_ALIASES` | vulnerable-software hunt: CVSS threshold for non-KEV findings (9.0), also check Linux packages (`no`), name → CPE corrections ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) |
 | `HOME_COUNTRIES` | ISO country codes where VPN logins are normal (e.g. `AT` or `AT DE`). Asked by `initial_setup.sh`. **No default** – while empty, the rule "VPN login from outside the home countries" is not loaded (`lib/detection_rules.sh` warns). Travelling staff: add the country temporarily with date / reason |
 | `LOCAL_ADMIN_EXCLUDED_USERS` | local accounts whose admin logons do not alert (any computer) – only technical accounts such as the GVM scan account |
@@ -765,15 +884,46 @@ Population: every computer of the newest GLPI snapshot that was online in the la
 | `enrollment`, `enrollment:<component>` | Windows / Linux: no enrollment status (not enrolled), or the newest one names a failed component | `SOC-Enrollment` 2000 / 2001 / 2002, syslog `soc-enroll` / `soc-enroll-status` |
 | `encryption` | system disk not or only partially encrypted (all OS, also macOS FileVault) | GLPI disk encryption |
 
-The baseline and enrollment scripts write a status event on **every** run (Windows 1002 / 2002, Linux tags `soc-baseline-status` / `soc-enroll-status`, information, no alert) – that is how the hunt knows the current state. macOS has no baseline / enrollment script yet; only the agents and FileVault are checked there.
+The baseline and enrollment scripts write a status event on **every** run (Windows 1002 / 2002, Linux / macOS tags `soc-baseline-status` / `soc-enroll-status`, information, no alert; macOS writes them to `/var/log/soc-status.log`, read by the macOS Endpoints policy) – that is how the hunt knows the current state. Windows, Linux and macOS are checked the same way.
 
 - Non-compliant computers → `logs-glpi.compliance-default` (one document per computer and run: failed check ids, details, OS, user, last inventory / log, GLPI link) → data view `Endpoint compliance`, filter on the newest `@timestamp` = today's list.
 - **Alert** "SOC - Endpoint not compliant" (medium) when a computer gets a failed check it did not have at the last run. Computers that become compliant are forgotten – a relapse alerts again. The **first run** only records (no alerts): work through the list in the data view.
 - Tuning: `COMPLIANCE_EXCLUDED` (computer names, e.g. a kiosk PC without the SOC agents – document why), `COMPLIANCE_STALE_DAYS`, `COMPLIANCE_ENCRYPTION_EXCLUDED` (computer names approved without disk encryption). The enrollment option `-Skip encryption` on a host does **not** silence the hunt: it reports "disk encryption skipped on the host" until the computer is in `COMPLIANCE_ENCRYPTION_EXCLUDED`. Manual run: `scripts/hunt-endpoint-compliance.py --dry-run`. State: `elk/data/hunts/endpoint-compliance/state.json`. Without GLPI the hunt exits without error.
 
+### 7.10 GVM scan results (vulnerability scans)
+
+`scripts/gvm-export.py` (daily, 03:00) exports the newest **finished** report of every GVM task ([GVM README 2](../gvm/README.md#2-scans)) once – a weekly scan is in the SIEM the morning after it finished:
+
+| Output | What |
+|---|---|
+| `logs-gvm.vulnerability-default` | one document per finding (host + port + vulnerability test): `host.ip` / `host.name` / `host.os.full`, `vulnerability.id` (CVEs), `vulnerability.score.base` / `.severity`, `gvm.vulnerability.{name, port, qod, solution, solution_type, kev, kev_ids, false_positive, new}`, `gvm.task`, `vulnerability.report_id` → data view `Vulnerabilities` (together with the GLPI hunt, [7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)) |
+| alerts | "SOC - Critical vulnerability found by the scan" (**high**): CVSS ≥ 9 or a CVE in CISA KEV (cache of the GLPI hunt) · "SOC - High vulnerability found by the scan" (medium): CVSS 7.0–8.9. Once per host + port + test; again when its severity rises or a new KEV CVE appears. Medium / low findings: data view only (monthly review, patch management deadlines) |
+| GLPI | unmanaged devices, network devices and printers get a `[GVM …] … [/GVM]` block in their comment: OS, host name, open ports, number of findings (replaced on each export – own text outside the block stays). Hosts the scan found that GLPI does not know are added as unmanaged devices. Computers with the GLPI Agent are not touched. Details: [GVM README 2.5](../gvm/README.md#25-results-in-the-siem-and-in-glpi) |
+| health | a `SOC - weekly scan` task without a finished report for `GVM_SCAN_STALE_DAYS` (9) → stack message `gvm-export` (alert) |
+
+**False positives** are marked where the scanner can use them, in GVM: web UI → `Scans` → `Results` → result → `Add override` → new severity `False Positive` (comment: reason, date). Later reports carry `gvm.vulnerability.false_positive: true` and never alert; GVM itself hides them in its reports. A checked CVE (not applicable, mitigated) can also go into `VULN_EXCLUDED_CVES` (`custom_vars.conf`, shared with the GLPI hunt). To export a report again after adding overrides: `scripts/gvm-export.py --report <report id>`.
+
+**Check:** `scripts/gvm-export.py --dry-run` (what would be written, `NEW` = would alert); `--running` also takes a running scan (test only – it marks findings as reported).
+
 **Daily scripts:** `setup_on_debian_13.sh` installs `/etc/cron.d/soc-stack` – every executable `*.sh` / `*.py` in `scripts/` runs at 03:00 as the uid 1000 user (helpers `stack_event.sh` and `heartbeat.sh` are skipped); a script that fails is reported to port 5142. To activate a template, copy it from `script_samples/` to `scripts/` (e.g. `fetch_webhost_logs.sh` + `webhosts.conf`). `scripts/` is git-ignored except the hunt scripts `hunt-*.py` and `glpi-siem-export.py`; site settings for the hunts are in `elk/detection_rules/custom_vars.conf`, like those of the rules.
 
 **Alerts** appear in Kibana -> `Security` -> `Alerts`. Forwarding alerts to the SOC is not implemented yet (Basic license has no e-mail / webhook actions) – see `TODO.md`.
+
+### 7.11 Hunt: expiry dates (certificates, domains, secrets)
+
+`scripts/hunt-expiry.py` (daily, 03:00) warns before something the site depends on expires:
+
+| What | Source | Setting |
+|---|---|---|
+| certificates of the stack – ELK CA, Elasticsearch, Kibana, **Fleet Server**, GLPI CA + server, Velociraptor CA + frontend, site CAs in `enrollment/site/ca` (expired = agents and enrollment stop silently) | PEM certificates in `<component>/data/certs` and `<component>/data/config` (also inside `server.config.yaml`), read on disk | automatic |
+| TLS endpoints – pfSense GUI, NAS, Omada controller, iDRAC / iLO, public web sites | the certificate the server presents (not verified – internal CAs are fine) | `EXPIRY_TLS_HOSTS` (`host:port`) |
+| domains | registration expiry from the registry's RDAP service (IANA bootstrap list, cached 7 days) – only the domain name is sent. `.de` and `.at` publish no expiry date: listed as `no date`, never alert (renewal = auto-renew at the registrar) | `EXPIRY_DOMAINS` |
+| everything else with a date – app secrets (Microsoft 365 app registration, [o365_security 7](../o365_security/README.md)), licences, support contracts | manual | `EXPIRY_DATES` (`name=YYYY-MM-DD`) |
+
+- Every item and run → `logs-soc.expiry-default` (data view `Expiry dates`): `soc.expiry.stage` (`expired`, `7`, `14`, `30`, `ok`, `no date`, `error` = TLS host not reachable), `not_after`, `days_left`, subject / issuer / SHA-256 fingerprint for certificates. Filter on the newest `@timestamp` = today's list.
+- **Alerts:** "SOC - Certificate, domain or secret expires soon" (medium) once per stage (`EXPIRY_STAGES`, default `30 14 7` days), "… expired" (high). A renewed certificate (new fingerprint) or domain (new date) is a new item – the alerts stop by themselves.
+- Tuning: `EXPIRY_EXCLUDED` (words of the name or source). Manual run: `scripts/hunt-expiry.py --dry-run`. State: `elk/data/hunts/expiry/state.json`.
+- Renewal of the stack's own certificates: ELK `./restart.sh` after replacing the certificates in `data/certs` ([1](#1-folder-layout--all-data-in-elkdata)); GLPI [README](../glpi/README.md) (`server.key` is kept – the enrollment pin stays valid).
 
 ## 5. Scripts
 
@@ -794,6 +944,6 @@ Like every component: three scripts, run in this folder as the uid 1000 user ([A
 | `restore_snapshot.sh` | **you**, for a restore | restore Elasticsearch from a snapshot – [4](#4-restore) |
 | `update_version.sh [<version>]` | SOC maintainer | pin a new Elastic Stack version in `version.conf` after checking all images exist |
 
-Daily jobs (`../scripts/`, 03:00 – [7](#7-detection-rules)): `glpi-siem-export.py` ([2.7](#27-glpi-inventory-and-vulnerable-software)), `hunt-accessed-before-blocked.py` ([7.3](#73-retro-hunt--accessed-before-it-was-blocked)), `hunt-new-devices.py` ([7.4](#74-hunt-new-devices-on-the-network)), `hunt-new-admin-conn.py` ([7.5](#75-hunt-new-admin-connections-lateral-movement)), `hunt-vulnerable-software.py` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)), `hunt-unknown-devices.py` ([7.7](#77-hunt-devices-not-in-the-inventory)), `hunt-support-end.py` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)), `hunt-endpoint-compliance.py` ([7.9](#79-hunt-non-compliant-endpoints)).
+Daily jobs (`../scripts/`, 03:00 – [7](#7-detection-rules)): `glpi-siem-export.py` ([2.7](#27-glpi-inventory-and-vulnerable-software)), `hunt-accessed-before-blocked.py` ([7.3](#73-retro-hunt--accessed-before-it-was-blocked)), `hunt-new-devices.py` ([7.4](#74-hunt-new-devices-on-the-network)), `hunt-new-admin-conn.py` ([7.5](#75-hunt-new-admin-connections-lateral-movement)), `hunt-vulnerable-software.py` ([7.6](#76-hunt-vulnerable-software-glpi-inventory--nvd--kev)), `hunt-unknown-devices.py` ([7.7](#77-hunt-devices-not-in-the-inventory)), `hunt-support-end.py` ([7.8](#78-hunt-vendor-support-end-glpi-inventory--endoflifedate)), `hunt-endpoint-compliance.py` ([7.9](#79-hunt-non-compliant-endpoints)), `hunt-expiry.py` ([7.11](#711-hunt-expiry-dates-certificates-domains-secrets)).
 
 **Elastic Stack version:** pinned in `version.conf` (in git). The SOC runs `lib/update_version.sh` (checks that every image exists), tests with `./restart.sh` and commits `version.conf`; sites get it with `update_stack.sh`, which restarts ELK. For `docker compose` commands by hand: `set -a; . ./version.conf; set +a` first.

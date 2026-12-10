@@ -112,6 +112,8 @@ Mindestens alle sechs Monate wird die Wiederherstellung getestet. Die Tests wech
 
 Gemessene Wiederherstellungszeiten werden mit den Vorgaben im Notfallplan verglichen. Werden diese nicht eingehalten, ist das Konzept anzupassen.
 
+Die technischen Schritte der Wiederherstellung (Daten und vollständige Systeme für Windows, macOS und Linux) beschreibt die Anleitung [UrBackup restore procedures](../../true_nas/urbackup_restore.md) (Englisch).
+
 **Testprotokoll**
 
 | Datum | System / Daten | Sicherungsziel | Testart | Dauer | Ergebnis | Geprüft durch |

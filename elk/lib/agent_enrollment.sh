@@ -59,8 +59,16 @@ Expand-Archive .\\elastic-agent.zip -DestinationPath . -Force
 .\\elastic-agent-${VERSION}-windows-x86_64\\elastic-agent.exe install --non-interactive \`
   --url=${FLEET_URL} --enrollment-token=$(token "Windows Endpoints") \`
   --certificate-authorities='C:\\ProgramData\\ElasticStackCA\\ca.crt'
+\$rc = \$LASTEXITCODE
 Remove-Item -Recurse -Force .\\elastic-agent.zip, .\\elastic-agent-${VERSION}-windows-x86_64
-& 'C:\\Program Files\\Elastic\\Agent\\elastic-agent.exe' status
+if (\$rc -ne 0) { Write-Host "elastic-agent install failed (exit \$rc)"; exit \$rc }
+# the agent restarts after the enrollment - its status pipe needs a few seconds (else: "pipe ... not found")
+for (\$i = 0; \$i -lt 12; \$i++) {
+  Start-Sleep -Seconds 5
+  & 'C:\\Program Files\\Elastic\\Agent\\elastic-agent.exe' status 2>\$null
+  if (\$LASTEXITCODE -eq 0) { break }
+}
+exit 0   # installed and enrolled - the status above is information only
 EOF
 }
 

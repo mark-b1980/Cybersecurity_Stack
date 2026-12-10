@@ -110,6 +110,8 @@ Restoration is tested at least every six months. Tests rotate between systems an
 
 Measured recovery times are compared with the targets in the emergency plan. If they are not met, the concept must be adjusted.
 
+The technical restore steps (data and complete systems for Windows, macOS and Linux) are described in the guide [UrBackup restore procedures](../../true_nas/urbackup_restore.md).
+
 **Test log**
 
 | Date | System / data | Backup target | Test type | Duration | Result | Tested by |

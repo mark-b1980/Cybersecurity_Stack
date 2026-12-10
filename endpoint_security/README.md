@@ -59,14 +59,7 @@ coming soon...
 
 ### AppLocker
 
-Use Applocker to block the execution of potentially malicious applications by whitelisting just trusted applications.
-
- 1. Open run dialog with `Win`+`R` and execute `secpol.msc`
- 2. Navigate to: Security Settings > Application Control Policies > AppLocker
- 3. Rightlick on `AppLocker` and select `Properties`
- 4. Activate all checkboxes, also DLL security in the `Advanced` tab  
-    Set all to Audit or Enforce as you wish - just do not use `Enforce` for the DLLs as that causes a huge performance hit and it can casue instability!
- 5. Rightlick on `AppLocker` and select `Import Rules` and import `AppLocker_Base_Rules.xml`
+AppLocker is part of the endpoint baseline and applied automatically by the enrollment (enforced by default, per-site mode and allowed paths, per-host exception): [baseline README 2.4](baseline/README.md#24-windows-applocker). The policy is built by `baseline/soc-baseline-windows.ps1`; for a manual import export it with `soc-baseline-windows.ps1 -ExportAppLockerPolicy <file>` and import it in `secpol.msc` → Security Settings → Application Control Policies → AppLocker → Import Policy (then set the Application Identity service to automatic: `sc.exe config AppIDSvc start= auto`).
 
 ### ASR - Attack Surface Reduction
 

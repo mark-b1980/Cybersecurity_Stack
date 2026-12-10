@@ -5,7 +5,7 @@
 #   elk/lib/site_networks.py        prints the networks as CIDRs, space-separated
 #
 # = the /24 of every IP in DNS_SERVERS (custom_vars.conf: the pfSense IP of each network / VLAN)
-#   + the IPv4 networks of this host (not Docker), without GUEST_NETWORKS.
+#   + the IPv4 networks of this host (not Docker), without GUEST_NETWORKS and EXCLUDED_NETWORKS.
 # A network that is not a /24 must be set explicitly in the component (NETDISCOVERY_RANGES,
 # GVM_SCAN_RANGES).
 # ---------------------------------------------------------------
@@ -39,7 +39,7 @@ out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capt
 nets += [ipaddress.ip_interface(l.split()[3]).network for l in out.splitlines()
          if not l.split()[1].startswith(("docker", "br-", "veth"))]
 guests = []
-for g in site_var("GUEST_NETWORKS"):
+for g in site_var("GUEST_NETWORKS") + site_var("EXCLUDED_NETWORKS"):
     try:
         guests.append(ipaddress.ip_network(g, strict=False))
     except ValueError:

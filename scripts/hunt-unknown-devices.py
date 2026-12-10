@@ -13,7 +13,7 @@ list for the quarterly reconciliation). glpi.unknown_device.new = true the first
 reported -> rule "SOC - Device on the network not in the inventory" (medium). The first run only
 records the current state (new = false, no alert flood at a new site).
 
-Ignored: GUEST_NETWORKS, DNS_SERVERS (pfSense / DCs), EXCLUDED_HOSTS, the stack host and
+Ignored: GUEST_NETWORKS, EXCLUDED_NETWORKS, DNS_SERVERS (pfSense / DCs), EXCLUDED_HOSTS, the stack host and
 INVENTORY_EXCLUDED (MACs, IPs or CIDRs) from elk/detection_rules/custom_vars.conf.
 Skipped without error if there is no GLPI snapshot (GLPI not used at this site).
 State: elk/data/hunts/unknown-devices/state.json
@@ -76,7 +76,7 @@ def main():
         return 0
 
     nets, macs_excl = [], set()
-    for x in (nd.hunt_conf("GUEST_NETWORKS") + nd.hunt_conf("DNS_SERVERS") + nd.hunt_conf("EXCLUDED_HOSTS")
+    for x in (nd.hunt_conf("GUEST_NETWORKS") + nd.hunt_conf("EXCLUDED_NETWORKS") + nd.hunt_conf("DNS_SERVERS") + nd.hunt_conf("EXCLUDED_HOSTS")
               + nd.hunt_conf("INVENTORY_EXCLUDED") + [nd.env("ELASTIC_IP")]):
         if not x:
             continue

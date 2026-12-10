@@ -189,6 +189,7 @@ Scrubs are configured per pool on the storage page, and there is no S.M.A.R.T. t
    - Schedule: Monthly, 1st day, 03:00
    - Save
  - Disk health: make sure the e-mail alert service from step 11 works, TrueNAS raises disk errors as alerts
+ - The daily backup check (10.5) reports a pool whose last scrub is older than 35 days – a schedule lost in a TrueNAS update is noticed
 
 ### 8. Enabling apps
 
@@ -285,22 +286,41 @@ Scrubs are configured per pool on the storage page, and there is no S.M.A.R.T. t
    - Make it executable: `sudo chmod +x /usr/local/etc/urbackup/prefilebackup`
  - Start the first backup: `sudo urbackupclientctl start -f`
 
+#### 10.3a Adding macOS clients
+
+UrBackup backs up Macs with **file backups only** – there is no image backup for macOS. For a full restore of a Mac use Time Machine to a share on this TrueNAS as well (below).
+
+ - Download the macOS client from `https://www.urbackup.org/download.html` → `Client` → `macOS` and install the `.pkg`
+ - System Settings → `Privacy & Security` → `Full Disk Access` → add the UrBackup client (otherwise most user files are skipped)
+ - The client shows up under `Status` (same network) or add it via `Add new client`
+ - In the Web UI click on `Settings` and select the Mac
+   - Separate settings for this client: On
+   - `File Backups` → Default directories to backup: `/Users`
+   - Excluded files: `*/Library/Caches/*;*/.Trash/*;*/Library/Containers/com.apple.Safari/Data/Library/Caches/*`
+   - `Image Backups`: interval 0 (not supported)
+   - Save, start the first `Full file backup`
+
+**Time Machine share (full restore of Macs):**
+
+ - `Datasets` → pool `Backup` → `Add Dataset`: name `timemachine`, preset `SMB`; under `Quotas` set a quota of about 1.5–2× the Mac's used disk space per Mac (Time Machine fills whatever it gets)
+ - `Credentials` → `Users` → `Add`: user `timemachine` (strong password, SMB access, no shell)
+ - `Shares` → `SMB` → `Add`: path `/mnt/Backup/timemachine`, purpose **Multi-User Time Machine** (TrueNAS menu name may be "Time Machine" in newer versions), ACL: user `timemachine` full control
+ - The snapshot task of step 6 also covers this dataset (ransomware protection)
+ - On the Mac: System Settings → `General` → `Time Machine` → `Add Backup Disk` → the TrueNAS share → user `timemachine`, **Encrypt backup: On** (store the backup password in the password manager)
+
 #### 10.4 Restoring
 
- - Single files (Windows and Linux):
-   - Web UI: `Backups` → client → backup → browse files → download as ZIP or restore to the client
- - Complete Windows PC:
-   - Download the UrBackup restore ISO from `https://www.urbackup.org/download.html` → `Restore`
-   - Boot the PC from the restore stick, select the server, the client and the image, restore
- - Complete Linux box:
-   - Reinstall the Linux distribution
-   - Run the install script for this box
-   - Restore `/etc`, `/home`, application data and database dumps from UrBackup
+Step-by-step procedures for Windows (data + image), macOS (data + Time Machine) and Linux (data, rebuild): **[urbackup_restore.md](urbackup_restore.md)**.
+
+ - Single files: Web UI `Backups` → client → backup → browse → `Restore` to the client or download as ZIP ([data restore](urbackup_restore.md#11-data-restore))
+ - Complete Windows PC: UrBackup restore stick ([image restore](urbackup_restore.md#12-image-restore-whole-pc))
+ - Complete Mac: Time Machine / Migration Assistant ([full restore](urbackup_restore.md#22-full-restore-time-machine))
+ - Complete Linux box: reinstall + data restore ([rebuild](urbackup_restore.md#32-rebuild-a-linux-box-reinstall--data-restore))
  - Test one complete restore per system type at least once a quarter
 
 #### 10.5 Daily backup check (cron job)
 
-`backup-check.sh` sends an alert e-mail if a client has no file backup newer than 26 hours, or if the backup folder is missing or empty.
+`backup-check.sh` sends an alert e-mail **and a message to the SIEM** if a client has no file backup newer than 26 hours, the backup folder is missing or empty, an enabled replication task (off-site copy, F8 / 12) or cloud sync task failed in its last run, or a ZFS pool is not `ONLINE`, was never scrubbed, its last scrub found errors or is older than 35 days (`SCRUB_MAX_DAYS` – catches a lost scrub schedule, step 7). The SIEM message goes to the stack port `5142` and raises the alert "SOC - Stack message received" (`process.name: backup-check`); every run – also "OK" – is written to the local syslog and reaches the SIEM through the syslog forwarding of step 16 (data view `TrueNAS`, record only).
 
  - Requirements:
    - E-mail sending works: `System` → `General Settings` → box `Email` → `Settings` (SMTP server, send a test mail)
@@ -311,6 +331,8 @@ Scrubs are configured per pool on the storage page, and there is no S.M.A.R.T. t
    - `sudo nano /mnt/Backup/apps/scripts/backup-check.sh`, copy the contents of `backup-check.sh` into nano  
      Press `Ctrl`+`X`, then `Y` to confirm saving and `ENTER` to confirm the filename.
    - Adjust the settings at the top if needed (`MAX_HOURS`, `MAIL_TO`, `EXCLUDE`)
+   - `SIEM_HOST`: IP of the SOC stack host (empty = e-mail only). pfSense: allow the TrueNAS to the stack host, TCP `5142`
+   - `CHECK_JOBS=yes` checks replication and cloud sync tasks; `JOB_MAX_HOURS` (default `0` = off) also alerts when a task's last run is older, e.g. `50` if all tasks run daily – leave it at `0` if an off-site task runs only weekly
    - Only root may change it: `sudo chown root:root /mnt/Backup/apps/scripts/backup-check.sh && sudo chmod 700 /mnt/Backup/apps/scripts/backup-check.sh`
  - Test it by hand: `sudo bash /mnt/Backup/apps/scripts/backup-check.sh`
    - Prints `OK: ...` if all clients are fine, otherwise the problems (and sends the e-mail)
@@ -327,6 +349,7 @@ Scrubs are configured per pool on the storage page, and there is no S.M.A.R.T. t
  - Test the cron job and the alert mail:
    - Temporarily set `MAX_HOURS=-1` in the script (every client then counts as too old)
    - In the box `Cron Jobs` click on the job → `Run Now` and check that the `BACKUP ALERT` e-mail arrives
+   - With `SIEM_HOST` set: Kibana → `Security` → `Alerts` shows "SOC - Stack message received" with `BACKUP ALERT on <host>` – close it
    - Set `MAX_HOURS` back to `26`
 
 ### 11. Hardening
@@ -375,8 +398,11 @@ Scrubs are configured per pool on the storage page, and there is no S.M.A.R.T. t
 
 ### 14. Testing the restore
 
- - Restore a single file from UrBackup
- - Restore one PC image to a spare drive using the UrBackup restore ISO
+Follow [urbackup_restore.md](urbackup_restore.md) and note the time needed (backup concept 7):
+
+ - Restore a single file from UrBackup (Windows, macOS, Linux)
+ - Restore one PC image to a spare drive using the UrBackup restore stick
+ - Mac: restore one folder from Time Machine; once a year a full Migration Assistant restore to a spare / wiped Mac
  - Repeat the restore test quarterly
 
 ### 15. HTTPS certificate from the pfSense internal CA

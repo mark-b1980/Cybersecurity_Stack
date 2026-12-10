@@ -135,6 +135,8 @@ Bei allen Computern (Notebooks und Arbeitsplatz-PCs) und mobilen Endgeräten hat
 
 Alle Computer (Notebooks und Arbeitsplatz-PCs) sowie alle mobilen Endgeräte (z. B. Smartphones, Tablets) müssen vollständig verschlüsselt sein. Die Einrichtung erfolgt durch die IT-Verantwortlichen; die Verschlüsselung darf nicht deaktiviert werden.
 
+Notebooks und Tablets sind zusätzlich durch eine **Start-PIN** (Pre-Boot-Authentifizierung, mindestens 6 Ziffern) geschützt, die vor dem Start des Betriebssystems eingegeben werden muss. Ohne diese PIN entsperrt sich die Festplatte eines gestohlenen Geräts bis zur Anmeldemaske selbst. Die Start-PIN wird bei der Einrichtung festgelegt, ist persönlich geheim zu halten, darf nicht am Gerät oder in der Tasche notiert werden und ist von der Anmelde-PIN bzw. dem Passwort verschieden zu wählen. Stationäre Arbeitsplatz-PCs in verschlossenen Büroräumen benötigen keine Start-PIN. Die Wiederherstellungsschlüssel verwahren die IT-Verantwortlichen (siehe [Notfallplan](emergency_plan.md)); sie werden nur nach Rückfrage herausgegeben.
+
 Alle Computer – Notebooks ebenso wie stationäre Arbeitsplatz-PCs – müssen nach spätestens 15 Minuten Inaktivität automatisch gesperrt werden; entsperrt werden dürfen sie nur durch Eingabe des Passworts. Smartphones und Tablets müssen durch einen Sperrcode (PIN oder Passwort) geschützt sein und sich ebenfalls automatisch sperren. Hilfsmittel, die die automatische Sperre verhindern, sind ausdrücklich verboten. Dazu zählen insbesondere sogenannte Mouse Jiggler sowie Programme oder Einstellungen mit derselben Wirkung.
 
 Diebstahl, Verlust oder Beschädigung eines Geräts sind unverzüglich telefonisch den IT-Verantwortlichen zu melden.
@@ -357,6 +359,8 @@ Homeoffice und Arbeiten von unterwegs sind ausschließlich mit Geräten des Unte
 Der Zugriff auf das Firmennetzwerk von außen erfolgt ausschließlich über ein VPN (Virtual Private Network) oder eine gleichwertige, von den IT-Verantwortlichen freigegebene Technologie (z. B. Zero-Trust-Zugang). Ein VPN baut eine verschlüsselte Verbindung zwischen dem Gerät und dem Firmennetzwerk auf. Dadurch können übertragene Daten weder mitgelesen noch verändert werden – auch nicht in unsicheren Netzwerken wie dem Heim-WLAN, einem Hotel-WLAN oder öffentlichen Hotspots. Gleichzeitig stellt es sicher, dass nur berechtigte Benutzer und Geräte auf interne Systeme zugreifen können, ohne dass diese offen aus dem Internet erreichbar sein müssen.
 
 Der Fernzugriff wird nach Freigabe durch den Vorgesetzten von den IT-Verantwortlichen eingerichtet und darf nicht umgangen oder deaktiviert werden.
+
+**Dauerhafte VPN-Verbindung bei Notebooks:** Auf Notebooks des Unternehmens ist das VPN so eingerichtet, dass es sich beim Einschalten automatisch verbindet und dauerhaft verbunden bleibt – im Büro, im Homeoffice und unterwegs. Nur so erreichen die Sicherheitsmeldungen des Geräts (Überwachung, Virenschutz, Inventar) jederzeit die Sicherheitsüberwachung des Unternehmens; ein Notebook ohne VPN ist außerhalb des Büros für die Überwachung unsichtbar, gerade dann, wenn es am stärksten gefährdet ist. Mitarbeiter dürfen die Verbindung nicht trennen oder abschalten. Kann das VPN keine Verbindung aufbauen (z. B. in einem Hotel-WLAN mit Anmeldeseite), ist das Notebook nur so lange ohne VPN zu verwenden, wie es für die Anmeldung am WLAN nötig ist; bleibt das VPN länger getrennt, sind die IT-Verantwortlichen zu informieren. Notebooks, die über längere Zeit keine Meldungen senden, werden von den IT-Verantwortlichen geprüft.
 
 ## 16 Schutzmaßnahmen
 

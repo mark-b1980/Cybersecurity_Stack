@@ -4,6 +4,7 @@ CLAUDE.md
 scripts/*
 !scripts/hunt-*.py
 !scripts/glpi-siem-export.py
+!scripts/gvm-export.py
 !scripts/check_ssh_mfa.sh
 
 # Data- and config-folders
@@ -34,7 +35,7 @@ script_samples/webhosts.conf
 elk/detection_rules/custom_vars.conf
 
 # Client customizations (never in tracked files - update_stack.sh pulls without conflicts):
-#   own rules: elk/detection_rules/custom/site-*.ndjson, own scripts: scripts/<anything not hunt-*.py>,
+#   own rules: elk/detection_rules/custom/site-*.ndjson, own scripts: scripts/<other names than the tracked ones above>,
 #   enrollment site files (pfSense CA, enroll.conf)
 elk/detection_rules/custom/site-*.ndjson
 elk/detection_rules/disabled_rules.site.conf

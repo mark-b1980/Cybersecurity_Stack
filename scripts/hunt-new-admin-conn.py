@@ -16,7 +16,7 @@ Noise control:
     different sources (file server on SMB, terminal server on RDP) - new clients using it are normal.
   - Ignored sources: EXCLUDED_HOSTS (elk/detection_rules/custom_vars.conf: pentest workstation,
     stack host = GVM scans) and ADMIN_SOURCES (same file: admin PCs, RMM / backup server).
-  - Guest networks (GUEST_NETWORKS) are ignored. NetFlow: only flows with >= MIN_BYTES (real sessions,
+  - Guest networks (GUEST_NETWORKS) and EXCLUDED_NETWORKS are ignored. NetFlow: only flows with >= MIN_BYTES (real sessions,
     not blocked attempts / scans - scans are covered by the rule "Internal port scan").
 
 First run: learns the last 30 days (baseline), no alerts. State: elk/data/hunts/new-admin-conn/state.json
@@ -130,7 +130,8 @@ def main():
     hunt_conf = os.path.join(ELK, "detection_rules", "custom_vars.conf")
     ignored = set(read_conf(os.path.join(ELK, "detection_rules", "custom_vars.conf"), "EXCLUDED_HOSTS")
                   + read_conf(hunt_conf, "ADMIN_SOURCES") + [env("ELASTIC_IP")])
-    guests = [ipaddress.ip_network(n, strict=False) for n in read_conf(hunt_conf, "GUEST_NETWORKS")]
+    guests = [ipaddress.ip_network(n, strict=False) for n in read_conf(hunt_conf, "GUEST_NETWORKS")
+              + read_conf(hunt_conf, "EXCLUDED_NETWORKS")]
     in_guest = lambda ip: any(ipaddress.ip_address(ip) in g for g in guests) if ip[0].isdigit() else False
 
     os.makedirs(STATE_DIR, exist_ok=True)

@@ -30,7 +30,7 @@ All steps for a new site, in order. Each one links to the documentation where th
 - [ ] Firewall rules baseline – [pfSense 5](pfsense/README.md#5-firewall-rules-minimum-baseline)
 - [ ] Suricata – [pfSense 2](pfsense/README.md#2-suricata)
 - [ ] pfBlockerNG – [pfSense 3](pfsense/README.md#3-pfblockerng-setup)
-- [ ] WireGuard VPN (admin access, home office) – [pfSense 4](pfsense/README.md#4-wireguard-vpn-admin-access--home-office)
+- [ ] WireGuard VPN (admin access, home office – always-on for notebooks) – [pfSense 4](pfsense/README.md#4-wireguard-vpn-admin-access--home-office); alias `HOST_SOC` + SOC agent rules – [pfSense 5](pfsense/README.md#5-firewall-rules-minimum-baseline)
 - [ ] Internal DNS names (stack host, TrueNAS) – [custom_dns_records.md](pfsense/custom_dns_records.md)
 - [ ] Hardening and maintenance – [pfSense 7](pfsense/README.md#7-hardening--maintenance)
 
@@ -56,7 +56,8 @@ All steps for a new site, in order. Each one links to the documentation where th
 - [ ] Site values: DNS servers, scanners, guest networks, home countries – [ELK README 7](elk/README.md#7-detection-rules) (`custom_vars.conf`)
 - [ ] pfSense syslog and NetFlow – [ELK README 2.3](elk/README.md#23-pfsense--step-by-step), [pfSense 6](pfsense/README.md#6-logging--monitoring)
 - [ ] Access points and switches – [ELK README 2.5](elk/README.md#25-access-points-and-switches-port-5143--514)
-- [ ] TrueNAS syslog – [TrueNAS 16](true_nas/README.md#16-sending-logs-to-the-siem-syslog), [ELK README 2.9](elk/README.md#29-truenas-port-5144)
+- [ ] TrueNAS syslog – [TrueNAS 16](true_nas/README.md#16-sending-logs-to-the-siem-syslog), [ELK README 2.9](elk/README.md#29-truenas-port-5144); backup check to the SIEM (`SIEM_HOST`) – [TrueNAS 10.5](true_nas/README.md#105-daily-backup-check-cron-job)
+- [ ] Hypervisors (Proxmox VE / ESXi), iDRAC / iLO, UPS – [ELK README 2.10](elk/README.md#210-hypervisors-and-ups-proxmox-ve-esxi-ups)
 - [ ] Stack messages from scripts – [ELK README 2.4](elk/README.md#24-stack-messages-port-5142)
 - [ ] Web host logs (if the client has websites at a hosting provider) – [ADMIN_HANDBOOK 8.4](ADMIN_HANDBOOK.md#84-web-host-logs-websites-at-a-hosting-provider)
 - [ ] Check that data arrives – [ELK README 2.1](elk/README.md#21-overview)
@@ -72,6 +73,7 @@ All steps for a new site, in order. Each one links to the documentation where th
 
 - [ ] Site files: CA certificates, `enroll.conf` – [enrollment 2.1](CLIENT_ENROLLMENT_HANDBOOK.md#21-site-files-ca-certificates-and-settings)
 - [ ] pfSense rules for the agents – [enrollment 2.2](CLIENT_ENROLLMENT_HANDBOOK.md#22-network-rules-on-the-pfsense)
+- [ ] AppLocker site paths: ask the client where own scripts / tools live → `enrollment/site/applocker-allow.conf` (unsure: `APPLOCKER_MODE=Audit` first) – [baseline README 2.4](endpoint_security/baseline/README.md#24-windows-applocker)
 - [ ] Build the bundle and the enrollment commands – [enrollment 2.3](CLIENT_ENROLLMENT_HANDBOOK.md#23-building-the-bundle-and-the-enrollment-commands)
 - [ ] Without AD: document the LAPS exception – [enrollment 6](CLIENT_ENROLLMENT_HANDBOOK.md#6-local-administrator-passwords-laps-or-documented-exception)
 - [ ] Windows with AD (group policy) – [enrollment 3.1](CLIENT_ENROLLMENT_HANDBOOK.md#31-sites-with-active-directory-group-policy)
@@ -79,14 +81,14 @@ All steps for a new site, in order. Each one links to the documentation where th
 - [ ] Linux – [enrollment 4](CLIENT_ENROLLMENT_HANDBOOK.md#4-linux)
 - [ ] macOS – [enrollment 5](CLIENT_ENROLLMENT_HANDBOOK.md#5-macos)
 - [ ] Trust the internal CA on the clients – [pfSense 8.6](pfsense/README.md#86-trust-the-ca-on-clients)
-- [ ] Check every host: agents, baseline, BitLocker keys – [enrollment 7](CLIENT_ENROLLMENT_HANDBOOK.md#7-checking-and-troubleshooting)
+- [ ] Check every host: agents, baseline, BitLocker keys; AppLocker test on one PC ([baseline README 2.4](endpoint_security/baseline/README.md#24-windows-applocker)) – [enrollment 7](CLIENT_ENROLLMENT_HANDBOOK.md#7-checking-and-troubleshooting)
 
 ## 8. Backup of the stack
 
 - [ ] ELK snapshots and the UrBackup include / exclude list – [ELK README 3](elk/README.md#3-backup--daily-snapshots)
 - [ ] Velociraptor backup – [Velociraptor README 3](velociraptor/README.md#3-backup)
 - [ ] GLPI backup – [GLPI README 3](glpi/README.md#3-backup)
-- [ ] Restore test – [TrueNAS 14](true_nas/README.md#14-testing-the-restore), [ELK README 4](elk/README.md#4-restore)
+- [ ] Restore test – [TrueNAS 14](true_nas/README.md#14-testing-the-restore) with the [restore procedures](true_nas/urbackup_restore.md), [ELK README 4](elk/README.md#4-restore)
 
 ## 9. Cloud, Microsoft 365, domains and e-mail
 
@@ -101,7 +103,7 @@ All steps for a new site, in order. Each one links to the documentation where th
 - [ ] Exclusions (admin PCs, scanners, devices, encryption exceptions) – [ADMIN_HANDBOOK 6.4](ADMIN_HANDBOOK.md#64-excluding-ips-hosts-and-other-false-positives)
 - [ ] Rule health: no failed rules – [ADMIN_HANDBOOK 5](ADMIN_HANDBOOK.md#5-weekly-and-monthly-tasks)
 - [ ] Hunts deliver data: inventory, vulnerabilities, compliance – [ADMIN_HANDBOOK 8.8](ADMIN_HANDBOOK.md#88-glpi-inventory-and-vulnerable-software), [8.9](ADMIN_HANDBOOK.md#89-endpoint-baseline-inventory-and-vpn-alerts)
-- [ ] Endpoint hardening beyond the baseline (AppLocker, ASR mode) – [endpoint_security](endpoint_security/README.md)
+- [ ] Endpoint hardening beyond the baseline (ASR mode) – [endpoint_security](endpoint_security/README.md)
 
 ## 11. Client documentation
 

@@ -76,7 +76,7 @@ Die Dringlichkeit richtet sich nach dem Schweregrad der Schwachstelle (CVSS-Wert
 
 ## 5 Einspielen von Updates
 
-- **Arbeitsplätze und Notebooks:** Updates für Betriebssystem, Browser und Standardprogramme werden automatisch verteilt und installiert. Die IT-Verantwortlichen prüfen mindestens monatlich, ob alle Geräte aktuell sind.
+- **Arbeitsplätze und Notebooks:** Updates für Betriebssystem, Browser und Standardprogramme werden automatisch verteilt und installiert. Ein für Updates nötiger Neustart erfolgt spätestens nach 7 Tagen – erst dann sind die Updates wirksam. Die Sicherheitsüberwachung meldet automatisch Windows-Geräte, deren neuestes Update älter als 30 Tage ist oder deren Neustart länger als 7 Tage aussteht. Die IT-Verantwortlichen prüfen zusätzlich mindestens monatlich, ob alle Geräte aktuell sind.
 - **Server und Netzwerkgeräte:** Updates werden in einem festgelegten Wartungsfenster eingespielt ([z. B. jeden zweiten Mittwoch im Monat ab 18:00 Uhr]). Notfall- und kritische Updates werden außerhalb des Wartungsfensters eingespielt.
 - Vor Updates von Servern und Netzwerkgeräten wird eine Sicherung bzw. ein Snapshot erstellt und die Konfiguration exportiert.
 - Wo möglich, wird ein Update zuerst auf einem einzelnen Gerät bzw. einem Testsystem eingespielt, bevor es auf alle Geräte verteilt wird.

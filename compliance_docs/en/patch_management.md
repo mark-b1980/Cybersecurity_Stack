@@ -74,7 +74,7 @@ Urgency depends on the severity of the vulnerability (CVSS score from the vendor
 
 ## 5 Applying Updates
 
-- **Workstations and notebooks:** Updates for the operating system, browser and standard programs are distributed and installed automatically. At least monthly, the IT staff in charge check whether all devices are up to date.
+- **Workstations and notebooks:** Updates for the operating system, browser and standard programs are distributed and installed automatically. A restart required by updates takes place within 7 days at the latest – only then are the updates effective. The security monitoring automatically reports Windows devices whose newest update is older than 30 days or whose restart has been pending for more than 7 days. In addition, the IT staff in charge check at least monthly whether all devices are up to date.
 - **Servers and network devices:** Updates are applied in a defined maintenance window ([e.g. every second Wednesday of the month from 18:00]). Emergency and critical updates are applied outside the maintenance window.
 - Before updating servers and network devices, a backup or snapshot is created and the configuration is exported.
 - Where possible, an update is first applied to a single device or a test system before it is rolled out to all devices.
